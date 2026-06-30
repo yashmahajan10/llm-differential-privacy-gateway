@@ -37,6 +37,37 @@ class DPResult:
 
 
 @dataclass(frozen=True)
+class HistogramBin:
+    """One bin of a noisy histogram: its key, noisy count, and interval half-width."""
+
+    key: str
+    value: float
+    margin: float
+
+    @property
+    def low(self) -> float:
+        return self.value - self.margin
+
+    @property
+    def high(self) -> float:
+        return self.value + self.margin
+
+
+@dataclass(frozen=True)
+class HistogramResult:
+    """A noisy histogram over a fixed set of declared bins.
+
+    Every bin shares the same margin (Δf = 1 per bin), and the whole histogram is
+    charged epsilon once under parallel composition.
+    """
+
+    bins: tuple[HistogramBin, ...]
+    confidence: float
+    epsilon_spent: float
+    remaining_budget: float
+
+
+@dataclass(frozen=True)
 class Refusal:
     """A query the engine declined to answer (e.g. budget exhausted)."""
 

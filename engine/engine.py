@@ -1,14 +1,14 @@
-"""The privacy engine entry point — the §2 trusted core, wired together.
+"""The privacy engine entry point — the trusted core, wired together.
 
 Given a *validated* AST and a per-query epsilon (allocated by policy, never chosen by
-the LLM), the engine: computes the query's sensitivity, charges the budget, executes
-the clamped aggregate on the data, adds calibrated Laplace noise, and returns the noisy
-answer with its confidence interval and the remaining budget. If the budget denies the
-charge, it refuses — it never returns a noisier answer.
+the LLM), the engine: validates the query, charges the budget, executes the clamped
+aggregate on the data, adds calibrated Laplace noise, and returns the noisy answer with
+its confidence interval and the remaining budget. If the budget denies the charge, it
+refuses — it never returns a noisier answer.
 
-Ordering note: sensitivity is computed *before* charging, so a malformed query (e.g. a
-SUM with no declared range) is rejected without spending budget. The budget is charged
-*before* the answer is produced, so an answer that is returned has always been paid for.
+Ordering: validation happens *before* charging, so a malformed query spends no budget;
+the budget is charged *before* the answer is produced, so a returned answer is always
+paid for.
 """
 
 from __future__ import annotations
@@ -16,12 +16,22 @@ from __future__ import annotations
 import duckdb
 
 from engine.accountant import BudgetAccountant, ChargeResult
-from engine.ast import Query
-from engine.executor import execute_true_answer
+from engine.ast import AvgQuery, CountQuery, HistogramQuery, Query, SumQuery
+from engine.executor import (
+    execute_true_answer,
+    true_count,
+    true_histogram,
+    true_sum,
+    validate_filters,
+)
 from engine.mechanism import LaplaceMechanism, confidence_margin, scale
-from engine.result import DPResult, Refusal
+from engine.result import DPResult, HistogramBin, HistogramResult, Refusal
 from engine.schema import Schema
-from engine.sensitivity import sensitivity
+from engine.sensitivity import (
+    require_declared_categories,
+    require_declared_range,
+    sensitivity,
+)
 
 CONFIDENCE = 0.95
 
@@ -34,18 +44,24 @@ class Engine:
         accountant: BudgetAccountant,
         mechanism: LaplaceMechanism | None = None,
         table: str = "data",
+        avg_split: float = 0.5,
     ) -> None:
         self._conn = conn
         self._schema = schema
         self._accountant = accountant
         # No mechanism argument => the unseeded production mechanism. The argument is
-        # the §5.5 test seam; the running path constructs the engine without it.
+        # the test seam; the running path constructs the engine without it.
         self._mechanism = mechanism if mechanism is not None else LaplaceMechanism()
         self._table = table
+        # Fraction of an AVG query's epsilon spent on its SUM component; the rest goes
+        # to the COUNT component. Both together consume exactly the query's epsilon.
+        if not 0.0 < avg_split < 1.0:
+            raise ValueError(f"avg_split must be in (0, 1), got {avg_split}")
+        self._avg_split = avg_split
 
-    def answer(self, query: Query, epsilon: float) -> DPResult | Refusal:
-        # 1. Sensitivity first — rejects unbounded queries before any budget is spent.
-        delta_f = sensitivity(query, self._schema)
+    def answer(self, query: Query, epsilon: float) -> DPResult | HistogramResult | Refusal:
+        # 1. Validate (raises on malformed; no budget spent).
+        self._validate(query)
 
         # 2. Charge before answering — a released answer is always paid for; an
         #    exhausted budget refuses rather than degrading the answer.
@@ -55,14 +71,87 @@ class Engine:
                 remaining_budget=self._accountant.remaining(),
             )
 
-        # 3. Execute (clamped), 4. add calibrated noise, 5. build the interval.
+        # 3. Dispatch to the appropriate noisy-answer path.
+        match query:
+            case HistogramQuery():
+                return self._histogram(query, epsilon)
+            case AvgQuery():
+                return self._avg(query, epsilon)
+            case _:  # COUNT, SUM
+                return self._scalar(query, epsilon)
+
+    # --- validation ----------------------------------------------------------------
+
+    def _validate(self, query: Query) -> None:
+        validate_filters(query.filters, self._schema)
+        match query:
+            case SumQuery(column=col) | AvgQuery(column=col):
+                require_declared_range(col, self._schema)
+            case HistogramQuery(group_by=col):
+                require_declared_categories(col, self._schema)
+            case CountQuery():
+                pass
+
+    # --- answer paths --------------------------------------------------------------
+
+    def _scalar(self, query: Query, epsilon: float) -> DPResult:
+        delta_f = sensitivity(query, self._schema)
         true_answer = execute_true_answer(query, self._schema, self._conn, self._table)
         noisy = self._mechanism.add_noise(true_answer, delta_f, epsilon)
         margin = confidence_margin(scale(delta_f, epsilon), CONFIDENCE)
-
         return DPResult(
             value=noisy,
             margin=margin,
+            confidence=CONFIDENCE,
+            epsilon_spent=epsilon,
+            remaining_budget=self._accountant.remaining(),
+        )
+
+    def _avg(self, query: AvgQuery, epsilon: float) -> DPResult:
+        # AVG = noisy SUM / noisy COUNT, splitting the query's epsilon between the two.
+        low, high = require_declared_range(query.column, self._schema)
+        eps_sum = epsilon * self._avg_split
+        eps_count = epsilon - eps_sum
+        delta_sum = max(abs(low), abs(high))
+
+        s = true_sum(self._conn, query.column, low, high, query.filters, self._schema, self._table)
+        c = true_count(self._conn, query.filters, self._schema, self._table)
+        noisy_s = self._mechanism.add_noise(s, delta_sum, eps_sum)
+        noisy_c = self._mechanism.add_noise(c, 1.0, eps_count)
+        avg = noisy_s / noisy_c
+
+        # Interval: propagate the SUM's Laplace interval through the division by the
+        # count. The count's own noise is negligible for groups large enough to be
+        # answerable, so this stays calibrated and consistent with the SUM/COUNT
+        # intervals; it is not meant for tiny groups, where the ratio is unstable.
+        margin = confidence_margin(scale(delta_sum, eps_sum), CONFIDENCE) / abs(noisy_c)
+
+        return DPResult(
+            value=avg,
+            margin=margin,
+            confidence=CONFIDENCE,
+            epsilon_spent=epsilon,
+            remaining_budget=self._accountant.remaining(),
+        )
+
+    def _histogram(self, query: HistogramQuery, epsilon: float) -> HistogramResult:
+        # Parallel composition: each record falls in exactly one bin, so every bin gets
+        # Laplace(1/epsilon) and the whole histogram is charged epsilon once.
+        categories = require_declared_categories(query.group_by, self._schema)
+        counts = true_histogram(
+            self._conn, query.group_by, categories, query.filters, self._schema, self._table
+        )
+        margin = confidence_margin(scale(1.0, epsilon), CONFIDENCE)
+        bins = tuple(
+            HistogramBin(
+                key=key,
+                value=self._mechanism.add_noise(count, 1.0, epsilon),
+                margin=margin,
+            )
+            for key, count in counts.items()
+        )
+        return HistogramResult(
+            bins=bins,
             confidence=CONFIDENCE,
             epsilon_spent=epsilon,
             remaining_budget=self._accountant.remaining(),

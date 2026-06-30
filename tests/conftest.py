@@ -23,11 +23,16 @@ def census_conn() -> duckdb.DuckDBPyConnection:
     if not _DATA.exists():
         pytest.skip("census data not fetched; run scripts/fetch_data.py")
     conn = duckdb.connect(":memory:")
-    # Numeric columns parse as integers (DuckDB trims the leading space); the engine
-    # only aggregates over those, so the leading space on string columns is harmless.
+    # Numeric columns parse as integers; string columns carry a leading space in the
+    # raw file, so trim them on load to keep categorical filters and histograms clean.
+    string_cols = [
+        "workclass", "education", "marital_status", "occupation", "relationship",
+        "race", "sex", "native_country", "income",
+    ]
+    replace = ", ".join(f"TRIM({c}) AS {c}" for c in string_cols)
     conn.execute(
         f"""
-        CREATE TABLE data AS SELECT * FROM read_csv(
+        CREATE TABLE data AS SELECT * REPLACE ({replace}) FROM read_csv(
             '{_DATA}', delim=',', header=false, names={_COLUMNS!r},
             auto_detect=true, ignore_errors=true
         )

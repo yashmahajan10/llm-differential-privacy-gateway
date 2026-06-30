@@ -36,6 +36,19 @@ def laplace_noise(b: float, source: RandomSource) -> float:
     return -b * math.copysign(1.0, v) * math.log1p(-2.0 * abs(v))
 
 
+def confidence_margin(b: float, confidence: float = 0.95) -> float:
+    """Half-width of the symmetric interval that covers `confidence` of Laplace(0, b).
+
+    For Laplace(0, b), P(|X| <= m) = 1 - exp(-m / b). Setting that equal to the desired
+    confidence and solving gives m = -b · ln(1 - confidence); for 95% this is ~2.996 b.
+    The answer ± m is then a calibrated interval that contains the true value with the
+    stated probability — the honesty feature of §5.3.
+    """
+    if not 0.0 < confidence < 1.0:
+        raise ValueError(f"confidence must be in (0, 1), got {confidence}")
+    return -b * math.log(1.0 - confidence)
+
+
 class LaplaceMechanism:
     """Adds calibrated Laplace noise to a true answer.
 

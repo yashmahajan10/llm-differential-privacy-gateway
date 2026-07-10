@@ -42,10 +42,15 @@ class Rejected:
 
 @dataclass(frozen=True)
 class Refused:
-    """The final outcome when no valid query could be produced within the attempt budget."""
+    """The final outcome when no valid query could be produced within the attempt budget.
+
+    `reason` is the plain-English explanation shown to the user; `rule` is the policy
+    the last candidate violated, exposed structurally so the API/UI can branch on it.
+    """
 
     reason: str
     attempts: int
+    rule: Rule | None = None
 
 
 ValidationResult = Accepted | Rejected

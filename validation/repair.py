@@ -19,8 +19,33 @@ from validation.result import Accepted, Refused, Rejected, Rule
 from validation.validator import Validator
 
 
+
+
 class Compiler(Protocol):
     def compile(self, question: str, feedback: Rejected | None) -> Query: ...
+
+
+# Plain-English explanations of each policy rule, used to phrase a refusal for the
+# user. These describe the policy, not the internals; the specific rejection reason is
+# appended alongside.
+_RULE_EXPLANATIONS = {
+    Rule.AGGREGATE_ONLY: (
+        "it asks for something other than an aggregate; only counts, sums, averages, "
+        "and histograms can be answered, never individual records"
+    ),
+    Rule.COLUMN_ALLOWLIST: "it refers to a column that is not published for querying",
+    Rule.DECLARED_RANGE: (
+        "it needs a sum or average over a column with no declared value range, "
+        "which is required to bound any one person's contribution"
+    ),
+    Rule.GROUP_CARDINALITY: (
+        "it groups results by something that is not a declared low-cardinality category"
+    ),
+    Rule.FILTER_NARROWING: (
+        "its filters narrow the data down to too specific a group of people"
+    ),
+    Rule.MALFORMED_CANDIDATE: "no well-formed query could be produced for it",
+}
 
 
 def repair_loop(
@@ -45,8 +70,17 @@ def repair_loop(
         if isinstance(result, Accepted):
             return result
         feedback = result  # feed the structured failure back for the next attempt
-    last = f"; last issue: {feedback.reason}" if feedback is not None else ""
+    if feedback is None:
+        return Refused(
+            reason=f"no valid query could be produced within {max_attempts} attempts",
+            attempts=attempts,
+        )
     return Refused(
-        reason=f"could not produce a valid query within {max_attempts} attempts{last}",
+        reason=(
+            f"This question can't be answered within policy: "
+            f"{_RULE_EXPLANATIONS[feedback.rule]} ({feedback.reason}). "
+            f"No compliant query was found in {max_attempts} attempts."
+        ),
         attempts=attempts,
+        rule=feedback.rule,
     )

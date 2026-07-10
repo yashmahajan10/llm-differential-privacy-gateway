@@ -1,0 +1,36 @@
+services:
+  api:
+    build: .
+    command: >
+      sh -c "python scripts/fetch_data.py &&
+             uvicorn api.main:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+    environment:
+      # The NL compiler needs a key; everything below the trust boundary does not.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - BUDGET_DB_PATH=/app/data/budget.db
+    volumes:
+      # One volume for the fetched dataset AND the budget store. Persisting the
+      # budget across container restarts is the anti-reset guarantee — a budget
+      # that resets with the container is not a budget.
+      - dp-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ui:
+    build: .
+    command: streamlit run ui/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  dp-data:

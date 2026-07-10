@@ -92,9 +92,13 @@ A documented upgrade path to **zero-concentrated DP (zCDP) / Rényi DP accountin
 ## Quickstart
 
 ```bash
-docker compose up        # brings up the engine, API, and UI
+export ANTHROPIC_API_KEY=...   # used only by the untrusted NL→query compiler
+docker compose up              # brings up the engine, API, and UI
 # open http://localhost:8501
 ```
+
+For a local (non-Docker) setup, running the tests, and configuration knobs
+(budget size, epoch, identities), see [`SETUP.md`](./SETUP.md).
 
 The dataset is the public **UCI Adult / Census Income** dataset — the standard benchmark in the differential privacy literature, which means the attack-vs-ε results here are directly comparable to published work. It contains no private data to begin with, so the repository is safe to publish; the privacy machinery is demonstrated *as if* the records were sensitive.
 

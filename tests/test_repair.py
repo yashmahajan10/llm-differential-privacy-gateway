@@ -4,9 +4,11 @@ rather than ever relaxing a rule."""
 
 from __future__ import annotations
 
+import pytest
+
 from engine.ast import CountQuery, Query, SumQuery
 from engine.schema import ColumnSpec, Schema
-from validation.repair import repair_loop
+from validation.repair import CompilerUnavailableError, repair_loop
 from validation.result import Accepted, Refused, Rejected, Rule
 from validation.validator import Validator
 
@@ -118,3 +120,27 @@ def test_malformed_refusal_carries_the_malformed_rule() -> None:
     result = repair_loop(compiler, Validator(SCHEMA), "q", max_attempts=2)
     assert isinstance(result, Refused)
     assert result.rule is Rule.MALFORMED_CANDIDATE
+
+
+# --- compiler outages are not policy refusals -----------------------------------------
+
+
+class UnavailableCompiler:
+    """Simulates an unreachable compiler backend (billing, network, outage)."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def compile(self, question: str, feedback: Rejected | None) -> Query:
+        self.calls += 1
+        raise CompilerUnavailableError("credit balance is too low")
+
+
+def test_compiler_unavailable_propagates_without_burning_attempts() -> None:
+    # An infrastructure failure is not a bad candidate: it must surface as an
+    # exception (so the API can say "compiler unavailable"), not as a policy
+    # refusal, and the loop must not retry an outage.
+    compiler = UnavailableCompiler()
+    with pytest.raises(CompilerUnavailableError):
+        repair_loop(compiler, Validator(SCHEMA), "q", max_attempts=2)
+    assert compiler.calls == 1

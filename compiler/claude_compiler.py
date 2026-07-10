@@ -22,6 +22,7 @@ from compiler.decode import CANDIDATE_SCHEMA, CompileError, decode_candidate
 from engine.ast import Query
 from engine.schema import ColumnSpec, Schema
 from validation.policy import ValidationConfig
+from validation.repair import CompilerUnavailableError
 from validation.result import Rejected
 
 _DEFAULT_MODEL = "claude-opus-4-8"
@@ -48,13 +49,19 @@ class ClaudeCompiler:
         self._system = _system_prompt(schema, config or ValidationConfig())
 
     def compile(self, question: str, feedback: Rejected | None) -> Query:
-        response = self._client.messages.create(
-            model=self._model,
-            max_tokens=self._max_tokens,
-            system=self._system,
-            output_config={"format": {"type": "json_schema", "schema": CANDIDATE_SCHEMA}},
-            messages=[{"role": "user", "content": _user_prompt(question, feedback)}],
-        )
+        try:
+            response = self._client.messages.create(
+                model=self._model,
+                max_tokens=self._max_tokens,
+                system=self._system,
+                output_config={"format": {"type": "json_schema", "schema": CANDIDATE_SCHEMA}},
+                messages=[{"role": "user", "content": _user_prompt(question, feedback)}],
+            )
+        except anthropic.APIError as exc:
+            # The call itself failed (billing, auth, network, rate limit, 5xx) — the
+            # model produced nothing to judge. Everything after this try is about the
+            # model's *output* and stays on the malformed-candidate path.
+            raise CompilerUnavailableError(str(exc)) from exc
         if response.stop_reason != "end_turn":
             raise CompileError(f"model stopped with {response.stop_reason!r}")
         text = next((b.text for b in response.content if b.type == "text"), None)

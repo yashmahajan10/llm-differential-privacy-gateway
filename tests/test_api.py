@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from api.main import create_app
 from engine.ast import CountQuery, HistogramQuery, Query, SumQuery
 from engine.schema import ColumnSpec, Schema
-from validation.repair import CompilerUnavailableError
+from validation.repair import CompilerUnavailableError, NoCompliantQuery
 from validation.result import Rejected
 
 SCHEMA = Schema(
@@ -49,6 +49,7 @@ QUERIES = {
     "total age": SumQuery(column="age"),
     "people by sex": HistogramQuery(group_by="sex"),
     "sum of salary": SumQuery(column="salary"),  # unpublished column -> refusal
+    "Alice's salary": NoCompliantQuery(reason="it asks for one person's record"),
 }
 
 
@@ -89,6 +90,16 @@ def test_invalid_query_is_refused_without_spending(conn, tmp_path) -> None:
         assert body["rule"] == "column_allowlist"
         remaining = client.get("/budget").json()["remaining_epsilon"]
         assert remaining == pytest.approx(5.0)
+
+
+def test_individual_intent_is_refused_without_spending(conn, tmp_path) -> None:
+    """An intent the policy exists to block is refused with the stated reason — never
+    answered as a substituted question — and costs no budget."""
+    with _client(conn, tmp_path, total_epsilon=5.0) as client:
+        body = client.post("/query", json={"question": "Alice's salary"}).json()
+        assert body["kind"] == "refusal"
+        assert "one person's record" in body["reason"]
+        assert client.get("/budget").json()["remaining_epsilon"] == pytest.approx(5.0)
 
 
 def test_exhausted_budget_refuses_over_http(conn, tmp_path) -> None:

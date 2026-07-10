@@ -12,6 +12,7 @@ module owns only the loop mechanics.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 from engine.ast import Query
@@ -19,10 +20,21 @@ from validation.result import Accepted, Refused, Rejected, Rule
 from validation.validator import Validator
 
 
+@dataclass(frozen=True)
+class NoCompliantQuery:
+    """The compiler's declaration that the question's *intent* falls outside policy —
+    e.g. it asks about a named individual or an unpublished column — so no faithful
+    compliant query exists. Emitting this instead of substituting a different query is
+    the one authority always safe to grant the untrusted model: a refusal runs nothing
+    and spends no budget. `reason` is untrusted model text, used for display only."""
+
+    reason: str
+
+
 
 
 class Compiler(Protocol):
-    def compile(self, question: str, feedback: Rejected | None) -> Query: ...
+    def compile(self, question: str, feedback: Rejected | None) -> Query | NoCompliantQuery: ...
 
 
 class CompilerUnavailableError(Exception):
@@ -78,6 +90,17 @@ def repair_loop(
                 Rule.MALFORMED_CANDIDATE, f"candidate did not parse as a query: {exc}"
             )
             continue
+        if isinstance(candidate, NoCompliantQuery):
+            # The compiler declared the question's intent non-compliant. Honoring that
+            # is always safe (nothing runs, no budget is spent) and more honest than
+            # retrying for a substitute query the user did not ask.
+            return Refused(
+                reason=(
+                    "This question can't be answered within policy: "
+                    f"{candidate.reason}"
+                ),
+                attempts=attempts,
+            )
         result = validator.validate(candidate)
         if isinstance(result, Accepted):
             return result

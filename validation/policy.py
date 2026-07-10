@@ -10,3 +10,6 @@ from dataclasses import dataclass
 class ValidationConfig:
     max_groups: int = 50   # cap on a histogram's declared bin count
     max_filters: int = 3   # cap on ANDed predicates, to bound filter narrowing
+    # Range filters on a numeric column must leave a window at least this fraction of
+    # the column's declared span; below it they are a point lookup wearing range ops.
+    min_window_fraction: float = 0.05

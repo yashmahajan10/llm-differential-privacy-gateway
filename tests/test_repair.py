@@ -7,7 +7,7 @@ from __future__ import annotations
 from engine.ast import CountQuery, Query, SumQuery
 from engine.schema import ColumnSpec, Schema
 from validation.repair import repair_loop
-from validation.result import Accepted, Refused, Rejected
+from validation.result import Accepted, Refused, Rejected, Rule
 from validation.validator import Validator
 
 SCHEMA = Schema(
@@ -56,3 +56,65 @@ def test_refuses_after_max_attempts_without_relaxing() -> None:
     assert isinstance(result, Refused)
     assert result.attempts == 2
     assert len(compiler.feedback_seen) == 2  # bounded, did not loop forever
+
+
+# --- malformed candidates: a raising compiler must never bypass the loop -------------
+
+
+class FlakyCompiler:
+    """Raises for each None in the sequence, otherwise returns the candidate."""
+
+    def __init__(self, candidates: list[Query | None]) -> None:
+        self._candidates = list(candidates)
+        self.feedback_seen: list[Rejected | None] = []
+
+    def compile(self, question: str, feedback: Rejected | None) -> Query:
+        self.feedback_seen.append(feedback)
+        candidate = self._candidates.pop(0)
+        if candidate is None:
+            raise ValueError("model output did not parse as a query")
+        return candidate
+
+
+def test_malformed_candidate_burns_an_attempt_then_recovers() -> None:
+    compiler = FlakyCompiler([None, CountQuery()])
+    result = repair_loop(compiler, Validator(SCHEMA), "q", max_attempts=2)
+    assert isinstance(result, Accepted)
+    # The parse failure came back to the compiler as structured feedback.
+    fb = compiler.feedback_seen[1]
+    assert isinstance(fb, Rejected) and fb.rule is Rule.MALFORMED_CANDIDATE
+
+
+def test_all_attempts_malformed_ends_in_refusal_not_exception() -> None:
+    compiler = FlakyCompiler([None, None])
+    result = repair_loop(compiler, Validator(SCHEMA), "q", max_attempts=2)
+    assert isinstance(result, Refused)
+    assert result.attempts == 2
+
+
+# --- refusal explains, in plain English, which policy was violated -------------------
+
+
+def test_refusal_names_the_violated_policy() -> None:
+    # Both candidates fail the declared-range rule; the refusal must carry that rule
+    # structurally and explain it in plain English, alongside the specific reason.
+    compiler = StubCompiler([SumQuery(column="balance"), SumQuery(column="balance")])
+    result = repair_loop(compiler, Validator(SCHEMA), "total balance", max_attempts=2)
+    assert isinstance(result, Refused)
+    assert result.rule is Rule.DECLARED_RANGE
+    assert "declared" in result.reason  # the plain-English policy explanation
+    assert "balance" in result.reason  # the specific reason is preserved
+
+
+def test_refusal_rule_reflects_the_last_rejection() -> None:
+    compiler = StubCompiler([SumQuery(column="ssn"), SumQuery(column="balance")])
+    result = repair_loop(compiler, Validator(SCHEMA), "q", max_attempts=2)
+    assert isinstance(result, Refused)
+    assert result.rule is Rule.DECLARED_RANGE  # not the first attempt's allowlist miss
+
+
+def test_malformed_refusal_carries_the_malformed_rule() -> None:
+    compiler = FlakyCompiler([None, None])
+    result = repair_loop(compiler, Validator(SCHEMA), "q", max_attempts=2)
+    assert isinstance(result, Refused)
+    assert result.rule is Rule.MALFORMED_CANDIDATE

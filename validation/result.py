@@ -20,6 +20,9 @@ class Rule(Enum):
     DECLARED_RANGE = "declared_range"
     GROUP_CARDINALITY = "group_cardinality"
     FILTER_NARROWING = "filter_narrowing"
+    # Emitted only by the repair loop, never by the validator: the compiler failed to
+    # produce a parseable candidate at all, which burns an attempt like any rejection.
+    MALFORMED_CANDIDATE = "malformed_candidate"
 
 
 @dataclass(frozen=True)

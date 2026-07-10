@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from engine.ast import Query
-from validation.result import Accepted, Refused, Rejected
+from validation.result import Accepted, Refused, Rejected, Rule
 from validation.validator import Validator
 
 
@@ -32,7 +32,15 @@ def repair_loop(
     feedback: Rejected | None = None
     attempts = 0
     for attempts in range(1, max_attempts + 1):
-        candidate = compiler.compile(question, feedback)
+        try:
+            candidate = compiler.compile(question, feedback)
+        except Exception as exc:
+            # A malformed candidate is simply an invalid candidate, never an error
+            # that bypasses validation: it burns an attempt like any rejection.
+            feedback = Rejected(
+                Rule.MALFORMED_CANDIDATE, f"candidate did not parse as a query: {exc}"
+            )
+            continue
         result = validator.validate(candidate)
         if isinstance(result, Accepted):
             return result

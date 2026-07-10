@@ -111,3 +111,100 @@ def test_rejects_too_many_filters() -> None:
 def test_rejects_unsupported_operator() -> None:
     r = _validator().validate(CountQuery(filters=(Filter("age", "LIKE", "3%"),)))
     assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+# --- window narrowing: range-filter pairs must not reconstruct a point lookup --------
+# age is declared [17, 90], span 73; the default min_window_fraction of 0.05 requires a
+# window of at least 3.65.
+
+
+def test_rejects_point_window_built_from_range_pair() -> None:
+    # >= 37 AND <= 37 is equality on a numeric column wearing range operators.
+    q = CountQuery(filters=(Filter("age", ">=", 37), Filter("age", "<=", 37)))
+    r = _validator().validate(q)
+    assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+def test_rejects_narrow_window() -> None:
+    q = CountQuery(filters=(Filter("age", ">=", 50), Filter("age", "<=", 52)))
+    r = _validator().validate(q)
+    assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+def test_rejects_narrow_one_sided_tail() -> None:
+    # A single bound can narrow too: >= 89 leaves a window of 1 against the declared max.
+    r = _validator().validate(CountQuery(filters=(Filter("age", ">=", 89),)))
+    assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+def test_rejects_empty_window() -> None:
+    q = CountQuery(filters=(Filter("age", ">=", 60), Filter("age", "<=", 50)))
+    r = _validator().validate(q)
+    assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+def test_accepts_wide_window() -> None:
+    q = CountQuery(filters=(Filter("age", ">", 30), Filter("age", "<", 60)))
+    assert isinstance(_validator().validate(q), Accepted)
+
+
+def test_rejects_range_filter_on_column_without_declared_range() -> None:
+    # Without a declared span the window's narrowness is unassessable, so a tight
+    # window on such a column would be an unclosable bypass. Reject.
+    r = _validator().validate(CountQuery(filters=(Filter("balance", ">", 1000),)))
+    assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+# --- filter value hygiene -------------------------------------------------------------
+
+
+def test_rejects_non_numeric_range_value() -> None:
+    r = _validator().validate(CountQuery(filters=(Filter("age", ">", "abc"),)))
+    assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+def test_rejects_non_finite_range_value() -> None:
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        r = _validator().validate(CountQuery(filters=(Filter("age", ">", bad),)))
+        assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+def test_rejects_bool_range_value() -> None:
+    r = _validator().validate(CountQuery(filters=(Filter("age", ">", True),)))
+    assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+def test_rejects_equality_value_outside_declared_domain() -> None:
+    r = _validator().validate(CountQuery(filters=(Filter("sex", "==", "Purple"),)))
+    assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+def test_rejects_non_string_equality_value() -> None:
+    r = _validator().validate(CountQuery(filters=(Filter("sex", "==", 5),)))
+    assert isinstance(r, Rejected) and r.rule is Rule.FILTER_NARROWING
+
+
+# --- kind confusion: a misconfigured schema must not widen the query surface ---------
+# These pass against the existing kind checks in engine.sensitivity; they are
+# regression tests encoding the adversarial case, not red-first tests.
+
+MISCONFIGURED = Schema(
+    columns={
+        "colour": ColumnSpec(
+            "colour", "categorical", value_range=(0.0, 1.0), categories=("red", "blue")
+        ),
+        "score": ColumnSpec(
+            "score", "numeric", value_range=(0.0, 10.0), categories=("low", "high")
+        ),
+    }
+)
+
+
+def test_rejects_sum_over_categorical_even_with_declared_range() -> None:
+    r = Validator(MISCONFIGURED).validate(SumQuery(column="colour"))
+    assert isinstance(r, Rejected) and r.rule is Rule.DECLARED_RANGE
+
+
+def test_rejects_histogram_over_numeric_even_with_declared_categories() -> None:
+    r = Validator(MISCONFIGURED).validate(HistogramQuery(group_by="score"))
+    assert isinstance(r, Rejected) and r.rule is Rule.GROUP_CARDINALITY

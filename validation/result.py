@@ -1,0 +1,48 @@
+"""Outcomes of validation and repair.
+
+The validator returns a result rather than raising, so the repair loop can branch on the
+structured reason and feed it back to the compiler. Refusal is a first-class outcome.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+from engine.ast import Query
+
+
+class Rule(Enum):
+    """The policy rule a query violated. Tests assert on identity, not on message text."""
+
+    AGGREGATE_ONLY = "aggregate_only"
+    COLUMN_ALLOWLIST = "column_allowlist"
+    DECLARED_RANGE = "declared_range"
+    GROUP_CARDINALITY = "group_cardinality"
+    FILTER_NARROWING = "filter_narrowing"
+
+
+@dataclass(frozen=True)
+class Accepted:
+    """A query that satisfies every policy rule and may be handed to the engine."""
+
+    query: Query
+
+
+@dataclass(frozen=True)
+class Rejected:
+    """A query that failed a rule. `reason` is plain-English feedback for repair/refusal."""
+
+    rule: Rule
+    reason: str
+
+
+@dataclass(frozen=True)
+class Refused:
+    """The final outcome when no valid query could be produced within the attempt budget."""
+
+    reason: str
+    attempts: int
+
+
+ValidationResult = Accepted | Rejected

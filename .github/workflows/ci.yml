@@ -1,0 +1,67 @@
+# CI for the DP Analytics Gateway.
+#
+# The wiring that matters here is the privacy-test wiring:
+#
+#   1. The census-backed tests SKIP locally when data/adult.data is absent (a
+#      convenience for a fresh clone). In CI that skip would be a hole — the
+#      privacy-guarantee tests silently not running is indistinguishable from them
+#      passing. So CI fetches the dataset and sets REQUIRE_CENSUS=1, which turns
+#      the missing-data skip into a hard failure (tests/conftest.py).
+#
+#   2. The guarantee tests run as their own named step BEFORE the full suite, so a
+#      red build says "privacy guarantee broken" at a glance rather than burying it
+#      in a generic test failure. The full suite still runs everything, so this
+#      list going stale can hide nothing; and if a listed file is renamed, pytest
+#      exits non-zero on the missing path, failing the build loudly.
+#
+#   3. No ANTHROPIC_API_KEY is configured anywhere in CI. The compiler tests run
+#      against an offline stub; if a change accidentally makes the test suite call
+#      the real API, CI fails instead of quietly depending on a live LLM.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Cache the UCI Adult dataset
+        uses: actions/cache@v4
+        with:
+          path: data/
+          key: uci-adult-v1
+
+      - name: Fetch the UCI Adult dataset
+        run: python scripts/fetch_data.py
+
+      - name: Privacy-guarantee tests
+        env:
+          REQUIRE_CENSUS: "1"
+        run: >
+          pytest -v
+          tests/test_sensitivity_clamping.py
+          tests/test_mechanism.py
+          tests/test_budget.py
+          tests/test_validation.py
+          tests/test_engine.py
+
+      - name: Full test suite
+        env:
+          REQUIRE_CENSUS: "1"
+        run: pytest

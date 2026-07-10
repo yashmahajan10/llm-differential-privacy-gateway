@@ -25,6 +25,14 @@ class Compiler(Protocol):
     def compile(self, question: str, feedback: Rejected | None) -> Query: ...
 
 
+class CompilerUnavailableError(Exception):
+    """The compiler could not be consulted at all — API/billing/network failure, not a
+    bad candidate. Distinct from a malformed candidate so the loop does not burn
+    attempts retrying an outage, and so the caller can report "compiler unavailable"
+    instead of a misleading policy refusal. Propagating it is still fail-closed: no
+    candidate exists, so nothing reaches validation or the engine."""
+
+
 # Plain-English explanations of each policy rule, used to phrase a refusal for the
 # user. These describe the policy, not the internals; the specific rejection reason is
 # appended alongside.
@@ -59,6 +67,10 @@ def repair_loop(
     for attempts in range(1, max_attempts + 1):
         try:
             candidate = compiler.compile(question, feedback)
+        except CompilerUnavailableError:
+            # Infrastructure failure, not a bad candidate — retrying won't help and
+            # counting it as a policy refusal would misreport the cause. Propagate.
+            raise
         except Exception as exc:
             # A malformed candidate is simply an invalid candidate, never an error
             # that bypasses validation: it burns an attempt like any rejection.

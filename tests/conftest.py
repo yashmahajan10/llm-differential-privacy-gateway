@@ -1,9 +1,15 @@
 """Shared fixtures. The census fixture loads the UCI Adult data into DuckDB so the
 end-to-end engine tests run over the real dataset; it skips cleanly if the data has not
-been fetched (the file is gitignored)."""
+been fetched (the file is gitignored).
+
+In CI the skip would be a hole: the privacy-guarantee tests (clamping, refusal,
+anti-reset, unseeded running path) silently not running looks identical to them
+passing. Setting REQUIRE_CENSUS=1 turns the skip into a hard failure, and the CI
+workflow sets it after fetching the dataset."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import duckdb
@@ -21,6 +27,11 @@ _DATA = Path(__file__).resolve().parent.parent / "data" / "adult.data"
 @pytest.fixture(scope="session")
 def census_conn() -> duckdb.DuckDBPyConnection:
     if not _DATA.exists():
+        if os.environ.get("REQUIRE_CENSUS"):
+            pytest.fail(
+                "REQUIRE_CENSUS is set but data/adult.data is missing — the "
+                "census-backed privacy tests must run, not skip"
+            )
         pytest.skip("census data not fetched; run scripts/fetch_data.py")
     conn = duckdb.connect(":memory:")
     # Numeric columns parse as integers; string columns carry a leading space in the

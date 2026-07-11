@@ -17,6 +17,10 @@ __pycache__/
 # Local data (dataset is fetched, never committed — see scripts/fetch_data.py)
 data/
 
+# Local working material for the build-out — not part of the public repo
+docs/notes/
+IMPLEMENTATION_PLAN.md
+
 # Secrets / env
 .env
 .env.*

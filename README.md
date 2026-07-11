@@ -1,5 +1,8 @@
 # DP Analytics Gateway
 
+[![CI](https://github.com/yashmahajan10/privql/actions/workflows/ci.yml/badge.svg)](https://github.com/yashmahajan10/privql/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 **Ask questions about a sensitive dataset in plain English. Get answers that are mathematically guaranteed not to leak any individual's data — even if the language model is wrong, manipulated, or adversarial.**
 
 A natural-language query interface over a sensitive tabular dataset, where a differential privacy engine sits between every query and its answer. You ask a question in English; an LLM compiles it into a constrained, auditable query; a privacy engine executes it under a tracked privacy budget and returns a *noisy* answer with a stated confidence interval. No individual record can be reconstructed from the answers, regardless of what questions are asked or how cleverly they're phrased.

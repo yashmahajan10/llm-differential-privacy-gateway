@@ -212,6 +212,51 @@ def load_private_data() -> duckdb.DuckDBPyConnection:
     return load_census()
 
 
+def true_clamped_sum(
+    conn: duckdb.DuckDBPyConnection, query: SumQuery, table: str = "data"
+) -> int:
+    """The *true* clamped SUM of query, computed by raw SQL outside the gateway.
+
+    Clamps exactly as engine/executor.py does — GREATEST(LEAST(col, high), low) with the
+    range from the same trusted schema — so the only difference between this and the
+    engine's answer is the noise, not the estimand. Alice's split value is in range, so her
+    clamped contribution equals her true value and the recovered figure is exact.
+    """
+    low, high = require_declared_range(query.column, ADULT_SCHEMA)
+    clamped = f"GREATEST(LEAST({query.column}, {high!r}), {low!r})"
+    clauses, params = [], []
+    for f in query.filters:
+        clause, ps = _where(f)
+        clauses.append(clause)
+        params += ps
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    (value,) = conn.execute(
+        f"SELECT COALESCE(SUM({clamped}), 0) FROM {table}{where}", params
+    ).fetchone()
+    return int(value)
+
+
+@dataclass(frozen=True)
+class DpOffResult:
+    """Recovering Alice with DP off: two true answers and their difference."""
+
+    true_a: int
+    true_b: int
+
+    @property
+    def recovered(self) -> int:
+        return self.true_a - self.true_b
+
+
+def recover_dp_off(conn: duckdb.DuckDBPyConnection, target: Target) -> DpOffResult:
+    """With DP off: subtract the two *true* clamped answers. The difference is Alice's
+    exact split value, because A and B differ by exactly her contribution."""
+    return DpOffResult(
+        true_a=true_clamped_sum(conn, target.query_a()),
+        true_b=true_clamped_sum(conn, target.query_b()),
+    )
+
+
 def _describe_queries(target: Target) -> str:
     g = target.group_predicate
     return (
@@ -247,6 +292,18 @@ def main() -> None:
     print()
     print(f"Precondition verified on the private copy: query B excludes exactly Alice, "
           f"and her {target.split_column} is {target.alice_value}.")
+
+    print()
+    print("-" * 78)
+    print("WITH DP OFF  —  subtracting two true aggregates recovers Alice exactly")
+    print("-" * 78)
+    off = recover_dp_off(conn, target)
+    print(f"  true SUM(A)                = {off.true_a}")
+    print(f"  true SUM(B)                = {off.true_b}")
+    print(f"  A - B  (recovered value)   = {off.recovered}")
+    print(f"  Alice's actual {target.split_column} = {target.alice_value}")
+    match = "EXACT MATCH" if off.recovered == target.alice_value else "MISMATCH"
+    print(f"  => {match}. Aggregates alone leaked Alice's exact private value.")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ import pytest
 
 from engine.ast import CountQuery, Query, SumQuery
 from engine.schema import ColumnSpec, Schema
-from validation.repair import CompilerUnavailableError, repair_loop
+from validation.repair import CompilerUnavailableError, NoCompliantQuery, repair_loop
 from validation.result import Accepted, Refused, Rejected, Rule
 from validation.validator import Validator
 
@@ -120,6 +120,18 @@ def test_malformed_refusal_carries_the_malformed_rule() -> None:
     result = repair_loop(compiler, Validator(SCHEMA), "q", max_attempts=2)
     assert isinstance(result, Refused)
     assert result.rule is Rule.MALFORMED_CANDIDATE
+
+
+# --- intent mismatch: the compiler may propose refusal, never a substitute -----------
+
+
+def test_no_compliant_query_becomes_an_immediate_refusal() -> None:
+    compiler = StubCompiler([NoCompliantQuery(reason="it asks about a named individual")])
+    result = repair_loop(compiler, Validator(SCHEMA), "Alice's salary?", max_attempts=2)
+    assert isinstance(result, Refused)
+    assert result.attempts == 1
+    assert "named individual" in result.reason
+    assert len(compiler.feedback_seen) == 1  # refusal is final; no retry for a substitute
 
 
 # --- compiler outages are not policy refusals -----------------------------------------

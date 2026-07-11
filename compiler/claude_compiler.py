@@ -22,7 +22,7 @@ from compiler.decode import CANDIDATE_SCHEMA, CompileError, decode_candidate
 from engine.ast import Query
 from engine.schema import ColumnSpec, Schema
 from validation.policy import ValidationConfig
-from validation.repair import CompilerUnavailableError
+from validation.repair import CompilerUnavailableError, NoCompliantQuery
 from validation.result import Rejected
 
 _DEFAULT_MODEL = "claude-opus-4-8"
@@ -48,7 +48,7 @@ class ClaudeCompiler:
         self._client = client if client is not None else anthropic.Anthropic()
         self._system = _system_prompt(schema, config or ValidationConfig())
 
-    def compile(self, question: str, feedback: Rejected | None) -> Query:
+    def compile(self, question: str, feedback: Rejected | None) -> Query | NoCompliantQuery:
         try:
             response = self._client.messages.create(
                 model=self._model,
@@ -79,24 +79,33 @@ def _system_prompt(schema: Schema, config: ValidationConfig) -> str:
     return f"""\
 You translate an analyst's English question about a dataset into exactly one
 differentially-private aggregate query, expressed as JSON matching the enforced schema.
+Compile the question faithfully: the query must answer the question that was asked.
 
 Published columns (the only columns that exist):
 {columns}
 
 Rules the query must satisfy (a non-compliant query will be rejected):
 - The only operations are count, sum, avg, and histogram. Individual rows can never be
-  returned; if the question asks for specific people or raw records, there is no
-  compliant query — emit the closest aggregate instead.
+  returned.
 - sum and avg take a numeric column with a declared range; histogram groups by a
   categorical column.
 - Filters: equality (==, !=) only on categorical columns, with a value from the
   declared category list. Range operators (<, <=, >, >=) only on numeric columns with
   finite numeric values, and the filtered window must not be a narrow slice of the
   column's declared range. At most {config.max_filters} filters, combined with AND.
-- Set column and group_by to null whenever the operation does not use them.
+- Set column and group_by to null whenever the operation does not use them, and set
+  reason to null for every operation except refuse.
+
+If the question's intent cannot be expressed within these rules — it asks about a
+specific, identifiable person; it needs a column that is not published; or it can only
+be answered by disclosing individual records — emit op "refuse" with a one-sentence
+reason (and null column, null group_by, empty filters). Never substitute a query that
+answers a different question than the one asked: a wrong-but-valid query is worse than
+a refusal.
 
 If the previous attempt was rejected, the user message includes the rejection; fix that
-specific problem without violating any other rule."""
+specific problem without violating any other rule, or refuse if no compliant fix
+exists."""
 
 
 def _describe_column(spec: ColumnSpec) -> str:

@@ -18,7 +18,7 @@ from compiler.claude_compiler import ClaudeCompiler
 from compiler.decode import CompileError, decode_candidate
 from engine.ast import AvgQuery, CountQuery, Filter, HistogramQuery, SumQuery
 from engine.schema import ColumnSpec, Schema
-from validation.repair import repair_loop
+from validation.repair import NoCompliantQuery, repair_loop
 from validation.result import Accepted, Refused, Rejected, Rule
 from validation.validator import Validator
 
@@ -30,8 +30,14 @@ SCHEMA = Schema(
 )
 
 
-def _payload(op: str, column=None, group_by=None, filters=()) -> dict:
-    return {"op": op, "column": column, "group_by": group_by, "filters": list(filters)}
+def _payload(op: str, column=None, group_by=None, filters=(), reason=None) -> dict:
+    return {
+        "op": op,
+        "column": column,
+        "group_by": group_by,
+        "filters": list(filters),
+        "reason": reason,
+    }
 
 
 # --- decoder: accept the exact shape ------------------------------------------------
@@ -51,6 +57,31 @@ def test_decodes_filters() -> None:
         _payload("count", filters=[{"column": "sex", "op": "==", "value": "Male"}])
     )
     assert q == CountQuery(filters=(Filter("sex", "==", "Male"),))
+
+
+# --- decoder: the refuse op — intent mismatch, not a query ---------------------------
+
+
+def test_decodes_refuse_into_no_compliant_query() -> None:
+    got = decode_candidate(_payload("refuse", reason="asks for one person's record"))
+    assert got == NoCompliantQuery(reason="asks for one person's record")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        _payload("refuse"),  # refuse without a reason
+        _payload("refuse", reason=""),  # empty reason
+        _payload("refuse", reason="x", column="age"),  # refuse must carry no query parts
+        _payload("refuse", reason="x", group_by="sex"),
+        _payload("refuse", reason="x", filters=[{"column": "sex", "op": "==", "value": "Male"}]),
+        _payload("count", reason="x"),  # reason is refuse-only
+        _payload("sum", column="age", reason="x"),
+    ],
+)
+def test_rejects_misshapen_refuse_payload(payload) -> None:
+    with pytest.raises(CompileError):
+        decode_candidate(payload)
 
 
 # --- decoder: reject everything else -------------------------------------------------
@@ -168,6 +199,28 @@ def test_repair_loop_recovers_from_bad_candidate() -> None:
     assert result.query == SumQuery(column="age")
     # The second request carried the first rejection back to the model.
     assert "column_allowlist" in client.requests[1]["messages"][0]["content"]
+
+
+def test_individual_intent_produces_a_refusal_not_a_substituted_query() -> None:
+    # The model declares the intent non-compliant; the loop must refuse — with the
+    # stated reason — rather than answer some other question, and must not retry.
+    client = StubClient(
+        [_json_response(_payload("refuse", reason="it asks for one person's record"))]
+    )
+    compiler = ClaudeCompiler(SCHEMA, client=client)
+    result = repair_loop(compiler, Validator(SCHEMA), "What is Alice's exact salary?")
+    assert isinstance(result, Refused)
+    assert result.attempts == 1
+    assert "one person's record" in result.reason
+    assert len(client.requests) == 1  # no second attempt at a substitute query
+
+
+def test_prompt_forbids_substituting_a_different_question() -> None:
+    client = StubClient([_json_response(_payload("count"))])
+    ClaudeCompiler(SCHEMA, client=client).compile("how many people", feedback=None)
+    system = client.requests[0]["system"]
+    assert "refuse" in system
+    assert "closest aggregate" not in system  # the old substitution instruction is gone
 
 
 def test_repair_loop_refuses_when_model_keeps_emitting_garbage() -> None:

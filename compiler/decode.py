@@ -10,16 +10,19 @@ validation. The decoder is pure and has no API or database access.
 from __future__ import annotations
 
 from engine.ast import AvgQuery, CountQuery, Filter, HistogramQuery, Query, SumQuery
+from validation.repair import NoCompliantQuery
 
 _FILTER_OPS = ("==", "!=", "<", "<=", ">", ">=")
 
 # The JSON schema the API is asked to force. One flat shape with an op discriminator;
-# the per-op field requirements (sum needs column, histogram needs group_by, ...) are
-# enforced by decode_candidate below, which is what actually matters.
+# the per-op field requirements (sum needs column, histogram needs group_by, refuse
+# needs reason, ...) are enforced by decode_candidate below, which is what actually
+# matters. "refuse" is the compiler's declaration that the question's intent cannot be
+# expressed within policy — the alternative to substituting a different question.
 CANDIDATE_SCHEMA = {
     "type": "object",
     "properties": {
-        "op": {"type": "string", "enum": ["count", "sum", "avg", "histogram"]},
+        "op": {"type": "string", "enum": ["count", "sum", "avg", "histogram", "refuse"]},
         "column": {
             "anyOf": [{"type": "string"}, {"type": "null"}],
             "description": "Aggregated column for sum/avg; null otherwise.",
@@ -41,8 +44,13 @@ CANDIDATE_SCHEMA = {
                 "additionalProperties": False,
             },
         },
+        "reason": {
+            "anyOf": [{"type": "string"}, {"type": "null"}],
+            "description": "For op refuse only: one sentence on why no compliant "
+            "query expresses the question's intent. Null for every other op.",
+        },
     },
-    "required": ["op", "column", "group_by", "filters"],
+    "required": ["op", "column", "group_by", "filters", "reason"],
     "additionalProperties": False,
 }
 
@@ -51,10 +59,10 @@ class CompileError(ValueError):
     """The model's output could not be decoded into a candidate query."""
 
 
-def decode_candidate(payload: object) -> Query:
+def decode_candidate(payload: object) -> Query | NoCompliantQuery:
     if not isinstance(payload, dict):
         raise CompileError(f"candidate must be a JSON object, got {type(payload).__name__}")
-    expected_keys = {"op", "column", "group_by", "filters"}
+    expected_keys = {"op", "column", "group_by", "filters", "reason"}
     if set(payload) != expected_keys:
         raise CompileError(f"candidate keys must be exactly {sorted(expected_keys)}")
 
@@ -64,6 +72,19 @@ def decode_candidate(payload: object) -> Query:
     filters = tuple(_decode_filter(f) for f in raw_filters)
 
     op, column, group_by = payload["op"], payload["column"], payload["group_by"]
+    reason = payload["reason"]
+    if op == "refuse":
+        # A refusal carries a reason and nothing else — a payload mixing refusal with
+        # query parts is malformed, not partially usable.
+        if not isinstance(reason, str) or not reason.strip():
+            raise CompileError("refuse requires a non-empty reason")
+        _require_null(column, "column", op)
+        _require_null(group_by, "group_by", op)
+        if filters:
+            raise CompileError("filters must be empty for op 'refuse'")
+        return NoCompliantQuery(reason=reason)
+    if reason is not None:
+        raise CompileError(f"reason must be null for op {op!r}")
     match op:
         case "count":
             _require_null(column, "column", "count")

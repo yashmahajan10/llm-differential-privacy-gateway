@@ -70,6 +70,7 @@ from engine.accountant import BudgetAccountant
 from engine.ast import Filter, SumQuery
 from engine.budget_store import SQLiteBudgetStore
 from engine.engine import Engine
+from engine.mechanism import LaplaceMechanism
 from engine.result import DPResult, Refusal
 from engine.sensitivity import require_declared_range, sensitivity
 
@@ -282,18 +283,23 @@ def build_engine(
     total_epsilon: float = TOTAL_EPSILON,
     identity: str = DEFAULT_IDENTITY,
     epoch: str = EPOCH,
+    mechanism: LaplaceMechanism | None = None,
 ) -> Engine:
     """A real engine over the same data: real accountant on an EPHEMERAL in-memory budget
-    store (never the deployment's data/budget.db) and the real *unseeded* Laplace
-    mechanism (no ``mechanism=`` argument — that is the running path). This is the code
-    the attack is up against."""
+    store (never the deployment's data/budget.db).
+
+    ``mechanism`` is the §5.5 test-only seam and defaults to None: the demo and every
+    running path leave it None, getting the real *unseeded* Laplace mechanism. Only the
+    regression test passes a seeded mechanism, to make its distributional assertions
+    deterministic. The seam is unreachable from the demo (main() never sets it), exactly
+    as on the engine itself. This is the code the attack is up against."""
     accountant = BudgetAccountant(
         store=SQLiteBudgetStore(":memory:"),
         identity=identity,
         epoch=epoch,
         total_epsilon=total_epsilon,
     )
-    return Engine(conn, ADULT_SCHEMA, accountant)  # no mechanism -> unseeded production path
+    return Engine(conn, ADULT_SCHEMA, accountant, mechanism=mechanism)
 
 
 @dataclass(frozen=True)
@@ -339,6 +345,7 @@ def dp_on_trials(
     target: Target,
     epsilon: float = PER_QUERY_EPSILON,
     n_trials: int = N_TRIALS,
+    mechanism: LaplaceMechanism | None = None,
 ) -> DpOnStats:
     """Run the differencing subtraction through the real engine `n_trials` times, fresh
     real noise each trial, and characterize the estimator.
@@ -357,7 +364,9 @@ def dp_on_trials(
 
     diffs = []
     for _ in range(n_trials):
-        engine = build_engine(conn, total_epsilon=2 * epsilon + 1.0)  # enough for one A+B pair
+        # Enough budget for one A+B pair; a fresh accountant each trial so budget never
+        # interferes with the noise statistics. mechanism is None on the running path.
+        engine = build_engine(conn, total_epsilon=2 * epsilon + 1.0, mechanism=mechanism)
         ra = engine.answer(a, epsilon)
         rb = engine.answer(b, epsilon)
         assert isinstance(ra, DPResult) and isinstance(rb, DPResult)

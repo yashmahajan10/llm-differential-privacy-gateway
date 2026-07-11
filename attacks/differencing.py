@@ -53,14 +53,34 @@ qualifies the script aborts with a diagnostic rather than showing a bogus run.
 
 from __future__ import annotations
 
+import statistics
 from dataclasses import dataclass
 
 import duckdb
 
 from api.data import load_census
-from api.policy import ADULT_SCHEMA
+from api.policy import (
+    ADULT_SCHEMA,
+    DEFAULT_IDENTITY,
+    EPOCH,
+    PER_QUERY_EPSILON,
+    TOTAL_EPSILON,
+)
+from engine.accountant import BudgetAccountant
 from engine.ast import Filter, SumQuery
-from engine.sensitivity import require_declared_range
+from engine.budget_store import SQLiteBudgetStore
+from engine.engine import Engine
+from engine.result import DPResult, Refusal
+from engine.sensitivity import require_declared_range, sensitivity
+
+# How many DP-on trials to characterize the differencing estimator's distribution. One
+# draw could accidentally land near Alice's value and look like a break; the distribution
+# is the honest artifact.
+N_TRIALS = 20_000
+
+# "Recover to within this many dollars" — the tight band for the recovery-probability
+# headline. With DP off this probability is 1; with DP on it is near zero.
+RECOVERY_BAND = 1_000
 
 # Candidate (group_predicate, split_column) pairs, tried in order. The group must be a
 # legitimate aggregate group (a real categorical class), never a single-person lookup;
@@ -257,6 +277,160 @@ def recover_dp_off(conn: duckdb.DuckDBPyConnection, target: Target) -> DpOffResu
     )
 
 
+def build_engine(
+    conn: duckdb.DuckDBPyConnection,
+    total_epsilon: float = TOTAL_EPSILON,
+    identity: str = DEFAULT_IDENTITY,
+    epoch: str = EPOCH,
+) -> Engine:
+    """A real engine over the same data: real accountant on an EPHEMERAL in-memory budget
+    store (never the deployment's data/budget.db) and the real *unseeded* Laplace
+    mechanism (no ``mechanism=`` argument — that is the running path). This is the code
+    the attack is up against."""
+    accountant = BudgetAccountant(
+        store=SQLiteBudgetStore(":memory:"),
+        identity=identity,
+        epoch=epoch,
+        total_epsilon=total_epsilon,
+    )
+    return Engine(conn, ADULT_SCHEMA, accountant)  # no mechanism -> unseeded production path
+
+
+@dataclass(frozen=True)
+class DpOnStats:
+    """The differencing estimator D = A~ - B~ characterized over many DP-on trials.
+
+    alice_value    the secret the attacker is trying to recover.
+    theory_std     2 * Δf / ε = std(D) predicted by theory (see below).
+    value_range    high - low of the split column's clamp range.
+    diffs          the N sampled D values.
+    """
+
+    alice_value: int
+    theory_std: float
+    value_range: float
+    diffs: tuple[float, ...]
+
+    @property
+    def empirical_std(self) -> float:
+        return statistics.pstdev(self.diffs)
+
+    @property
+    def median_abs_error(self) -> float:
+        """Median of |D - alice_value| — the typical recovery error."""
+        return statistics.median(abs(d - self.alice_value) for d in self.diffs)
+
+    @property
+    def snr_ratio(self) -> float:
+        """std(D) / value_range. Equals 2/ε regardless of the column, since Δf scales with
+        the range: capital_gain is not "more garbage" than hours_per_week; only the
+        recovered *number* differs, and a dollar figure is what makes the leak resonate."""
+        return self.empirical_std / self.value_range
+
+    @property
+    def recovery_probability(self) -> float:
+        """Fraction of trials landing within RECOVERY_BAND of Alice's true value."""
+        hits = sum(1 for d in self.diffs if abs(d - self.alice_value) <= RECOVERY_BAND)
+        return hits / len(self.diffs)
+
+
+def dp_on_trials(
+    conn: duckdb.DuckDBPyConnection,
+    target: Target,
+    epsilon: float = PER_QUERY_EPSILON,
+    n_trials: int = N_TRIALS,
+) -> DpOnStats:
+    """Run the differencing subtraction through the real engine `n_trials` times, fresh
+    real noise each trial, and characterize the estimator.
+
+    D = engine.answer(A).value - engine.answer(B).value = (A_true - B_true) + Lap(b) - Lap(b),
+    with b = Δf/ε. So D - alice_value = Lap(b) - Lap(b): a difference of two independent
+    Laplaces, mean 0, Var = 2b^2 + 2b^2 = 4b^2, hence std(D) = 2b = 2·Δf/ε.
+
+    Each trial uses a *fresh* accountant with ample budget so that budget exhaustion never
+    interferes with the noise statistics — the budget's role is demonstrated separately in
+    budget_story().
+    """
+    delta_f = sensitivity(target.query_a(), ADULT_SCHEMA)
+    low, high = require_declared_range(target.split_column, ADULT_SCHEMA)
+    a, b = target.query_a(), target.query_b()
+
+    diffs = []
+    for _ in range(n_trials):
+        engine = build_engine(conn, total_epsilon=2 * epsilon + 1.0)  # enough for one A+B pair
+        ra = engine.answer(a, epsilon)
+        rb = engine.answer(b, epsilon)
+        assert isinstance(ra, DPResult) and isinstance(rb, DPResult)
+        diffs.append(ra.value - rb.value)
+
+    return DpOnStats(
+        alice_value=target.alice_value,
+        theory_std=2 * delta_f / epsilon,
+        value_range=high - low,
+        diffs=tuple(diffs),
+    )
+
+
+@dataclass(frozen=True)
+class BudgetStory:
+    """The averaging escalation dying against the budget, not the noise.
+
+    per_query_eps   ε charged per release.
+    total_eps       the (identity, epoch) budget.
+    paid_pairs      how many full A+B differencing pairs were answered before a refusal.
+    remaining       budget left when the escalation was refused.
+    refused         whether a Refusal was actually returned (the point of the story).
+    """
+
+    per_query_eps: float
+    total_eps: float
+    paid_pairs: int
+    remaining: float
+    refused: bool
+
+
+def budget_story(
+    conn: duckdb.DuckDBPyConnection,
+    target: Target,
+    epsilon: float = PER_QUERY_EPSILON,
+    total_epsilon: float = TOTAL_EPSILON,
+) -> BudgetStory:
+    """The attacker's escalation is "run the pair many times and average the noise away."
+    One real accountant over the whole escalation charges ε per release, so after
+    floor(total/ε) charges the budget REFUSES — capping how far averaging can drive the
+    noise down. Noise alone would not stop a patient attacker; the budget bounds *total*
+    disclosure regardless of the attacker's arithmetic.
+    """
+    engine = build_engine(conn, total_epsilon=total_epsilon)
+    a, b = target.query_a(), target.query_b()
+
+    paid_charges = 0
+    refused = False
+    # Alternate A, B, A, B, ... until the budget refuses one of them.
+    for query in _alternating(a, b):
+        result = engine.answer(query, epsilon)
+        if isinstance(result, Refusal):
+            refused = True
+            remaining = result.remaining_budget
+            break
+        paid_charges += 1
+
+    return BudgetStory(
+        per_query_eps=epsilon,
+        total_eps=total_epsilon,
+        paid_pairs=paid_charges // 2,
+        remaining=remaining,
+        refused=refused,
+    )
+
+
+def _alternating(a: SumQuery, b: SumQuery):
+    """A, B, A, B, ... forever — the repeated differencing pair the attacker issues."""
+    while True:
+        yield a
+        yield b
+
+
 def _describe_queries(target: Target) -> str:
     g = target.group_predicate
     return (
@@ -304,6 +478,48 @@ def main() -> None:
     print(f"  Alice's actual {target.split_column} = {target.alice_value}")
     match = "EXACT MATCH" if off.recovered == target.alice_value else "MISMATCH"
     print(f"  => {match}. Aggregates alone leaked Alice's exact private value.")
+
+    print()
+    print("-" * 78)
+    print(f"WITH DP ON  —  the same subtraction over {N_TRIALS} real-engine trials is garbage")
+    print("-" * 78)
+    stats = dp_on_trials(conn, target)
+    print(f"  Each release: true answer + Laplace(b), b = Δf/ε = {int(low)}..{int(high)} "
+          f"range / ε={PER_QUERY_EPSILON}")
+    print(f"  Theory:  D - alice = Lap(b) - Lap(b), std(D) = 2b = {stats.theory_std:,.0f}")
+    print(f"  Empirical std(D)                 = {stats.empirical_std:,.0f}")
+    print(f"  Median |D - alice|  (typical err) = {stats.median_abs_error:,.0f}  "
+          f"(vs true value {stats.alice_value:,})")
+    print(f"  noise std / value range          = {stats.snr_ratio:.1f}x  "
+          f"(= 2/ε, independent of the column)")
+    print(f"  P(recover within ${RECOVERY_BAND:,}) = {stats.recovery_probability:.4f}   "
+          f"(with DP off this was 1.0)")
+    print("  => The recovered number is noise. A single differencing tells the attacker "
+          "almost nothing.")
+
+    print()
+    print("-" * 78)
+    print("WHY THE BUDGET IS ALSO NEEDED  —  averaging the noise away dies against the budget")
+    print("-" * 78)
+    # First, show that a single differencing pair is charged for both releases.
+    paid_engine = build_engine(conn)
+    ra = paid_engine.answer(target.query_a(), PER_QUERY_EPSILON)
+    rb = paid_engine.answer(target.query_b(), PER_QUERY_EPSILON)
+    assert isinstance(ra, DPResult) and isinstance(rb, DPResult)
+    print(f"  One A+B pair charged: remaining {TOTAL_EPSILON} -> {rb.remaining_budget:.2f} "
+          f"(= total - 2·ε), both releases paid.")
+    # Then, the escalation: repeat the pair until the budget refuses.
+    story = budget_story(conn, target)
+    print(f"  Escalation: issue the pair repeatedly to average the noise down.")
+    print(f"    budget {story.total_eps} at ε={story.per_query_eps} => "
+          f"{story.paid_pairs} paid pairs, then REFUSED (remaining {story.remaining:.2f} < ε).")
+    print("  => The accountant caps total disclosure regardless of the attacker's "
+          "arithmetic. Noise spoils one query; the budget stops the averaging attack.")
+    print()
+    print("Both the noise and the budget are necessary — neither alone tells the whole "
+          "story.\n(The crude 'group minus Alice' filter pair is separately blocked at the "
+          "API by the\nnarrowing guard; that is defense-in-depth, demonstrated by the "
+          "trust-boundary tests,\nnot part of the DP guarantee shown here.)")
 
 
 if __name__ == "__main__":

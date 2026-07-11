@@ -42,11 +42,19 @@ class ClaudeCompiler:
         model: str = _DEFAULT_MODEL,
         client: anthropic.Anthropic | None = None,
         max_tokens: int = 1024,
+        effort: str | None = "low",
     ) -> None:
         self._model = model
         self._max_tokens = max_tokens
         self._client = client if client is not None else anthropic.Anthropic()
         self._system = _system_prompt(schema, config or ValidationConfig())
+        # This is a small, tightly-constrained translation task; low effort cuts the
+        # dominant latency (model deliberation) without touching any privacy property —
+        # a worse candidate just fails validation. None omits the parameter, which is
+        # required for models that reject `effort` (e.g. Haiku).
+        self._output_config: dict = {"format": {"type": "json_schema", "schema": CANDIDATE_SCHEMA}}
+        if effort is not None:
+            self._output_config["effort"] = effort
 
     def compile(self, question: str, feedback: Rejected | None) -> Query | NoCompliantQuery:
         try:
@@ -54,7 +62,7 @@ class ClaudeCompiler:
                 model=self._model,
                 max_tokens=self._max_tokens,
                 system=self._system,
-                output_config={"format": {"type": "json_schema", "schema": CANDIDATE_SCHEMA}},
+                output_config=self._output_config,
                 messages=[{"role": "user", "content": _user_prompt(question, feedback)}],
             )
         except anthropic.APIError as exc:

@@ -60,6 +60,8 @@ jobs:
           tests/test_budget.py
           tests/test_validation.py
           tests/test_engine.py
+          tests/test_attack_differencing.py
+          tests/test_attack_membership.py
 
       - name: Full test suite
         env:

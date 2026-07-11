@@ -17,6 +17,7 @@ dependencies = [
     "duckdb>=1.5",
     "numpy>=2.5",
     "scipy>=1.18",
+    "matplotlib>=3.9",   # attacks/ hero-chart generation
     "anthropic>=0.116",
     "fastapi>=0.139",
     "uvicorn>=0.51",

@@ -1,11 +1,11 @@
-# Python 3.13 (see SETUP.md). Pinned for reproducibility.
+# Pinned runtime dependencies, used by the Docker image (see Dockerfile).
+# For development installs use `pip install -e ".[dev]"` — pyproject.toml is
+# the source of truth for dependencies; this file only pins them.
 duckdb==1.5.4
 numpy==2.5.0
 scipy==1.18.0
-pytest==9.1.1
 anthropic==0.116.0
 fastapi==0.139.0
 uvicorn==0.51.0
 streamlit==1.59.1
 requests==2.34.2
-httpx==0.28.1

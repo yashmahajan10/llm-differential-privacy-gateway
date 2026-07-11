@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "privql"
+version = "0.1.0"
+description = "Natural-language analytics over sensitive data, behind a differential-privacy trust boundary"
+readme = "README.md"
+requires-python = ">=3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Yash Mahajan", email = "mahajan.yash179@gmail.com" }]
+keywords = ["differential-privacy", "llm", "analytics", "privacy"]
+
+dependencies = [
+    "duckdb>=1.5",
+    "numpy>=2.5",
+    "scipy>=1.18",
+    "anthropic>=0.116",
+    "fastapi>=0.139",
+    "uvicorn>=0.51",
+    "streamlit>=1.59",
+    "requests>=2.34",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.1",
+    "ruff>=0.9",
+    "httpx>=0.28",   # FastAPI TestClient transport
+]
+
+[project.urls]
+Repository = "https://github.com/yashmahajan10/privql"
+
+# A console entry point ([project.scripts]) is future work; the service is
+# currently started via uvicorn/streamlit directly (see SETUP.md).
+
+[tool.setuptools]
+packages = ["api", "attacks", "compiler", "engine", "ui", "validation"]

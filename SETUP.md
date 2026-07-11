@@ -13,12 +13,14 @@ source venv/bin/activate        # Windows: venv\Scripts\activate
 
 ```bash
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -e ".[dev]"
 ```
 
-This installs the engine/data and noise-math dependencies (`duckdb`, `numpy`,
-`scipy`), the test runner (`pytest`), the LLM compiler client (`anthropic`), and
-the service/UI stack (`fastapi`, `uvicorn`, `streamlit`).
+This installs the project in editable mode from `pyproject.toml`: the
+engine/data and noise-math dependencies (`duckdb`, `numpy`, `scipy`), the LLM
+compiler client (`anthropic`), the service/UI stack (`fastapi`, `uvicorn`,
+`streamlit`), and the dev extras (`pytest`, `ruff`, `httpx`). The Docker image
+installs from `requirements.txt`, which pins the runtime dependencies.
 
 ## 3. Fetch the dataset
 

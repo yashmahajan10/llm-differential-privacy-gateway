@@ -25,7 +25,7 @@ Query B: "Total income of all people in department X except Alice." → $7,135,0
 Attacker computes: A − B = $105,000  ← Alice's exact salary, leaked.
 ```
 
-Both queries are "just aggregates." Neither names a single row. Yet together they expose an individual. The gallery shows this attack **succeeding with privacy disabled** — Alice's salary recovered exactly — and then shows the same attack **defeated once DP is on**: the calibrated noise on each answer makes the subtraction useless, and the budget accountant accounts for the information released across *both* queries rather than treating them as independent.
+Both queries are "just aggregates." Neither names a single row. Yet together they expose an individual. The gallery (`attacks/differencing.py`) shows this attack **succeeding with privacy disabled** — the target's private value recovered exactly (the salary sketch above is illustrative; on the real UCI Adult data, "Alice" is the unique holder of her group's maximum capital gain) — and then shows the same attack **defeated once DP is on**: the calibrated noise on each answer makes the subtraction useless, and the budget accountant accounts for the information released across *both* queries rather than treating them as independent.
 
 ### Attack 2 — Membership inference
 
@@ -128,12 +128,16 @@ It **is not** a production privacy product, a substitute for a vetted DP library
 .
 ├── README.md            ← you are here
 ├── DESIGN.md            ← architecture, threat model, the math, the budget design
-├── engine/              ← DP engine: mechanism, sensitivity bounding, budget accountant
-├── compiler/            ← LLM NL→AST compiler + validation/repair loop
-├── attacks/             ← the two-part attack gallery + the ε-sweep experiment
+├── SETUP.md             ← local setup, running the tests, configuration knobs
+├── engine/              ← DP engine: mechanism, RNG, sensitivity, budget accountant + store
+├── validation/          ← the trust boundary: policy checks, guards, and the repair loop
+├── compiler/            ← the untrusted LLM NL→AST compiler
+├── attacks/             ← the attack gallery: differencing demo + membership ε-sweep
 ├── api/                 ← FastAPI service
 ├── ui/                  ← Streamlit front-end with the live budget meter
-└── tests/               ← including the privacy-guarantee tests (see DESIGN.md §Testing)
+├── benchmarks/          ← manual latency benchmarks (run by hand, never by pytest)
+├── scripts/             ← fetch_data.py — pulls UCI Adult into data/ (never committed)
+└── tests/               ← unit, trust-boundary, privacy-guarantee, and attack regression tests (DESIGN.md §8)
 ```
 
 ## Author's note

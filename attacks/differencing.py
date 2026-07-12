@@ -519,7 +519,7 @@ def main() -> None:
           f"(= total - 2·ε), both releases paid.")
     # Then, the escalation: repeat the pair until the budget refuses.
     story = budget_story(conn, target)
-    print(f"  Escalation: issue the pair repeatedly to average the noise down.")
+    print("  Escalation: issue the pair repeatedly to average the noise down.")
     print(f"    budget {story.total_eps} at ε={story.per_query_eps} => "
           f"{story.paid_pairs} paid pairs, then REFUSED (remaining {story.remaining:.2f} < ε).")
     print("  => The accountant caps total disclosure regardless of the attacker's "

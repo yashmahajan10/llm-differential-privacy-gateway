@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "privql"
+name = "llm-dp-gateway"
 version = "0.1.0"
 description = "Natural-language analytics over sensitive data, behind a differential-privacy trust boundary"
 readme = "README.md"
@@ -34,7 +34,7 @@ dev = [
 ]
 
 [project.urls]
-Repository = "https://github.com/yashmahajan10/privql"
+Repository = "https://github.com/yashmahajan10/llm-differential-privacy-gateway"
 
 # A console entry point ([project.scripts]) is future work; the service is
 # currently started via uvicorn/streamlit directly (see SETUP.md).

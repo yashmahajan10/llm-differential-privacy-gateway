@@ -1,6 +1,6 @@
 # DP Analytics Gateway
 
-[![CI](https://github.com/yashmahajan10/privql/actions/workflows/ci.yml/badge.svg)](https://github.com/yashmahajan10/privql/actions/workflows/ci.yml)
+[![CI](https://github.com/yashmahajan10/llm-differential-privacy-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/yashmahajan10/llm-differential-privacy-gateway/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **Ask questions about a sensitive dataset in plain English. Get answers that are mathematically guaranteed not to leak any individual's data — even if the language model is wrong, manipulated, or adversarial.**

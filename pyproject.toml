@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-dp-gateway"
-version = "0.1.0"
+version = "1.0.0"
 description = "Natural-language analytics over sensitive data, behind a differential-privacy trust boundary"
 readme = "README.md"
 requires-python = ">=3.13"

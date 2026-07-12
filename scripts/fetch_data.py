@@ -67,7 +67,7 @@ def main() -> int:
     for name in FILES:
         dest = DATA_DIR / name
         if dest.exists() and dest.stat().st_size > 0:
-            print(f"  sk: {dest} already present")
+            print(f"  skip: {dest} already present")
             continue
         _download(name, dest)
 

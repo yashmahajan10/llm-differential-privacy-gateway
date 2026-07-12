@@ -31,8 +31,6 @@ class NoCompliantQuery:
     reason: str
 
 
-
-
 class Compiler(Protocol):
     def compile(self, question: str, feedback: Rejected | None) -> Query | NoCompliantQuery: ...
 

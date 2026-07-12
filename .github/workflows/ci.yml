@@ -6,7 +6,10 @@
 #      convenience for a fresh clone). In CI that skip would be a hole — the
 #      privacy-guarantee tests silently not running is indistinguishable from them
 #      passing. So CI fetches the dataset and sets REQUIRE_CENSUS=1, which turns
-#      the missing-data skip into a hard failure (tests/conftest.py).
+#      the missing-data skip into a hard failure (tests/conftest.py). The OpenDP
+#      cross-check has the same shape: opendp is a dev-only extra, its test skips
+#      locally when it is absent, and REQUIRE_OPENDP=1 turns that skip into a
+#      hard failure here (tests/test_crosscheck_opendp.py).
 #
 #   2. The guarantee tests run as their own named step BEFORE the full suite, so a
 #      red build says "privacy guarantee broken" at a glance rather than burying it
@@ -53,6 +56,7 @@ jobs:
       - name: Privacy-guarantee tests
         env:
           REQUIRE_CENSUS: "1"
+          REQUIRE_OPENDP: "1"
         run: >
           pytest -v
           tests/test_sensitivity_clamping.py
@@ -62,8 +66,10 @@ jobs:
           tests/test_engine.py
           tests/test_attack_differencing.py
           tests/test_attack_membership.py
+          tests/test_crosscheck_opendp.py
 
       - name: Full test suite
         env:
           REQUIRE_CENSUS: "1"
+          REQUIRE_OPENDP: "1"
         run: pytest

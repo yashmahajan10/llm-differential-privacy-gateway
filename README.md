@@ -41,6 +41,15 @@ As ε shrinks (stronger privacy), the attacker's success collapses toward a coin
 
 These two experiments, run against the system's own engine, are the core evidence that the guarantee is real and understood — not imported from a library and hoped over.
 
+### Cross-checked against OpenDP
+
+The attacks validate the guarantee against *our own* math. To guard against a self-consistent-but-wrong implementation, the mechanism is also cross-checked against [OpenDP](https://opendp.org/) as an independent reference (`attacks/crosscheck_opendp.py`, opendp 0.15.1):
+
+- **Scale agreement** — for COUNT, clamped SUM over every published numeric column, and a histogram, at five ε values (35 comparisons): our sensitivity `Δf = max(|L|, |U|)` equals OpenDP's clamp-then-sum stability bound **exactly**, and our noise scale `Δf/ε` matches the smallest scale OpenDP certifies as ε-DP to within 1e-9, in every case.
+- **Distribution agreement** — 500,000 noise samples from the production sampler vs. 500,000 from OpenDP's Laplace measurement at the same scale pass a two-sample KS test (D = 0.0014, p = 0.70 at α = 0.001). A positive control proves the test has power: the same sampler deliberately mis-scaled by 5% is rejected at p ≈ 4×10⁻²².
+
+OpenDP is the reference, never the implementation: it lives in the dev extras only, and the running system does not import it. The scale agreement is regression-tested in `tests/test_crosscheck_opendp.py` (skipped without OpenDP locally; CI installs it and sets `REQUIRE_OPENDP=1` so the check can never silently skip there).
+
 ### Reproduce it
 
 Both attacks run in-process against the real DP engine — no API key and no server needed, since they build hand-written ASTs rather than going through the LLM compiler:
@@ -51,6 +60,9 @@ python scripts/fetch_data.py     # fetch UCI Adult into data/ (gitignored; ~4 MB
 python -m attacks.differencing   # Attack 1: recover Alice exactly with DP off, then watch
                                  #           noise + budget defeat the same subtraction
 python -m attacks.membership     # Attack 2: sweep ε and regenerate the chart above
+
+python -m attacks.crosscheck_opendp  # cross-check vs OpenDP (needs the dev
+                                     # extras: pip install -e ".[dev]")
 ```
 
 The outcomes are themselves regression-tested in `tests/test_attack_differencing.py` and `tests/test_attack_membership.py`, so a change that quietly weakened the guarantee would fail CI rather than just producing a prettier chart.

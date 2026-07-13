@@ -59,3 +59,37 @@ never fired.
    minimum cacheable prefix), streaming (single small JSON object), fast mode
    (output is ~50 tokens; latency is prefill-dominated), and any optimization
    of the trusted pipeline (four orders of magnitude below the LLM call).
+
+---
+
+# Composition accounting — 2026-07-13
+
+Findings from `composition_comparison.py` for the v2 hybrid rule, plus a re-run of
+`bench_pipeline.py` to confirm the two-ledger store schema did not regress the charge
+path.
+
+## Capacity at ε_total = 5.0, δ = 1e-6 (ρ_cap = 0.3853)
+
+| per-query ε | k_pure (v1) | k_zcdp alone | k_hybrid |
+|---:|---:|---:|---:|
+| 0.25 | 20 | 12 | 20 |
+| 0.10 | 50 | 77 | 77 |
+| 0.05 | 100 | 308 | 308 |
+| 0.025 | 200 | 1233 | 1233 |
+
+The hybrid takes the max: at the 0.25 default the naive zCDP-only accounting would have
+regressed to 12, but the hybrid holds at 20; at the v2 default ε_q = 0.05 it reaches 308
+(3.1×). Break-even is ε_q ≈ 0.154. A stricter δ costs bulk capacity but never drops
+below the pure floor: at ε_q = 0.05, capacity is 308 at δ = 1e-6 and 216 at δ = 1e-9.
+
+## End-to-end over real data (`--real-engine`)
+
+Charging real COUNT queries over the Adult data (n = 32,561) through the full Engine and
+budget store under the hybrid rule: **answered 308, then refused — matching the predicted
+capacity.** The enforced behaviour is not just an accountant unit result.
+
+## Pipeline latency after the schema change (`bench_pipeline.py`)
+
+No regression from the extra ledger column and rule tag. SQLite store open+charge+close
+p50 0.27 ms; POST /query p50 1.0–1.7 ms; GET /budget 0.42 ms — unchanged from the
+single-ledger baseline above.

@@ -37,19 +37,36 @@ def _budget_meter() -> None:
     except requests.RequestException as exc:
         st.error(f"Cannot reach the API at {API_URL}: {exc}")
         st.stop()
-    total, remaining = b["total_epsilon"], b["remaining_epsilon"]
-    frac = max(0.0, min(1.0, remaining / total)) if total > 0 else 0.0
+    # The meter is the better ledger's linear fraction — one query is one tick — not the
+    # concave epsilon(rho) view, which would misread as a bug. can_afford is the
+    # rule-native "does one more query fit" check.
+    frac = max(0.0, min(1.0, b["best_remaining_fraction"]))
     st.subheader("Privacy budget")
-    st.progress(frac, text=f"ε remaining: {remaining:.2f} / {total:.2f}")
-    if remaining < b["per_query_epsilon"]:
+    st.progress(frac, text=f"budget remaining: {frac:.0%}")
+    if not b["can_afford"]:
         st.warning(
             "Budget exhausted for this identity and epoch. Further queries will be "
             "refused — reconnecting or reloading will not reset it."
         )
+    delta = b.get("delta")
+    guarantee = b.get("guarantee", f"({b['total_epsilon']:g})-DP")
     st.caption(
+        f"guarantee: {guarantee} · rule: `{b.get('rule', 'pure-eps')}` · "
         f"identity: `{b['identity']}` · epoch: `{b['epoch']}` · "
         f"each query costs ε = {b['per_query_epsilon']:g}"
     )
+    with st.expander("Budget ledgers"):
+        for ledger in b.get("ledgers", []):
+            st.write(
+                f"**{ledger['name']}**: {ledger['spent']:.4g} / {ledger['cap']:.4g} spent "
+                f"({ledger['remaining_fraction']:.0%} remaining)"
+            )
+        st.caption(
+            "The budget is admitted while *either* ledger stays within its cap: light "
+            "usage keeps the pure-ε capacity, bulk usage gains the tighter zCDP capacity."
+            if delta is not None else
+            "Pure-ε sequential composition: total spent is the sum of per-query ε."
+        )
 
 
 def _render_answer(payload: dict) -> None:

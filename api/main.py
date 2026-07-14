@@ -59,9 +59,14 @@ def create_app(
     total_epsilon: float = policy.TOTAL_EPSILON,
     per_query_epsilon: float = policy.PER_QUERY_EPSILON,
     epoch: str = policy.EPOCH,
+    composition: str = policy.COMPOSITION,
+    delta: float | None = None,
 ) -> FastAPI:
     """App factory. The keyword seams exist so tests can inject a stub compiler, a
-    temp budget file, and a tiny dataset; the production path passes nothing."""
+    temp budget file, and a tiny dataset; the production path passes nothing.
+
+    `delta` is normally derived from the served dataset's size at load time; passing it
+    explicitly is a test/deployment override."""
 
     store_path = Path(store_path) if store_path else Path(
         os.environ.get("BUDGET_DB_PATH", DEFAULT_BUDGET_DB)
@@ -72,6 +77,13 @@ def create_app(
     async def lifespan(app: FastAPI):
         app.state.conn = conn if conn is not None else load_census()
         app.state.compiler = compiler if compiler is not None else _build_compiler(schema)
+        # delta is derived from the served dataset's size (see policy.derive_delta) so it
+        # stays far below 1/n; an explicit delta overrides that derivation.
+        if delta is not None:
+            app.state.delta = delta
+        else:
+            n = app.state.conn.execute("SELECT COUNT(*) FROM data").fetchone()[0]
+            app.state.delta = policy.derive_delta(n)
         store_path.parent.mkdir(parents=True, exist_ok=True)
         yield
         if conn is None:  # close only a connection we opened; injected ones stay owned by the caller
@@ -81,7 +93,12 @@ def create_app(
 
     def _accountant(identity: str, store: SQLiteBudgetStore) -> BudgetAccountant:
         return BudgetAccountant(
-            store=store, identity=identity, epoch=epoch, total_epsilon=total_epsilon
+            store=store,
+            identity=identity,
+            epoch=epoch,
+            total_epsilon=total_epsilon,
+            delta=app.state.delta,
+            rule=policy.build_rule(composition),
         )
 
     @app.get("/health")
@@ -108,15 +125,30 @@ def create_app(
         # sqlite3 connections must stay on the thread that created them.
         store = SQLiteBudgetStore(store_path)
         try:
-            remaining = _accountant(x_identity, store).remaining()
+            acct = _accountant(x_identity, store)
+            report = acct.report()
+            can_afford = acct.can_afford(per_query_epsilon)
         finally:
             store.close()
         return {
             "identity": x_identity,
             "epoch": epoch,
             "total_epsilon": total_epsilon,
-            "remaining_epsilon": remaining,
+            # remaining_epsilon keeps its meaning: headline epsilon left under the better
+            # of the valid bounds. The per-ledger fields and best_remaining_fraction drive
+            # the ledger-native meter; can_afford answers "does one more query fit".
+            "remaining_epsilon": report.remaining_epsilon,
             "per_query_epsilon": per_query_epsilon,
+            "rule": report.rule,
+            "delta": report.delta,
+            "guarantee": report.guarantee,
+            "ledgers": [
+                {"name": v.name, "spent": v.spent, "cap": v.cap,
+                 "remaining_fraction": v.remaining_fraction}
+                for v in report.ledgers
+            ],
+            "best_remaining_fraction": report.best_remaining_fraction,
+            "can_afford": can_afford,
         }
 
     @app.post("/query")

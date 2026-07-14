@@ -155,3 +155,25 @@ def test_schema_endpoint_publishes_policy(conn, tmp_path) -> None:
     with _client(conn, tmp_path) as client:
         cols = {c["name"] for c in client.get("/schema").json()["columns"]}
         assert cols == {"age", "sex"}
+
+
+def test_budget_reports_hybrid_ledgers_and_derived_delta(conn, tmp_path) -> None:
+    """The default deployment runs the hybrid rule and /budget surfaces both ledgers, the
+    dataset-derived delta, and the rule-native affordability check."""
+    with _client(conn, tmp_path, total_epsilon=5.0, per_query_epsilon=0.05) as client:
+        b = client.get("/budget").json()
+        assert b["rule"] == "hybrid-zcdp"
+        # Tiny test dataset: 1/(30n) exceeds the cap, so delta is the 1e-6 floor.
+        assert b["delta"] == pytest.approx(1e-6)
+        assert {ledger["name"] for ledger in b["ledgers"]} == {"spent_epsilon", "spent_rho"}
+        assert b["can_afford"] is True
+        assert b["best_remaining_fraction"] == pytest.approx(1.0)
+
+
+def test_pure_composition_is_selectable(conn, tmp_path) -> None:
+    """Setting the composition to pure gives back the v1 single-ledger accounting."""
+    with _client(conn, tmp_path, total_epsilon=5.0, composition="pure") as client:
+        b = client.get("/budget").json()
+        assert b["rule"] == "pure-eps"
+        assert b["delta"] is None
+        assert {ledger["name"] for ledger in b["ledgers"]} == {"spent_epsilon"}

@@ -61,7 +61,14 @@ returns 503 — the trusted layers below the compiler need no LLM.
 Budget is persisted to `data/budget.db` (override with `BUDGET_DB_PATH`), keyed to
 (identity, epoch). Restarting the API does **not** reset spent budget; to grant a
 fresh budget deliberately, bump `DP_EPOCH`. Total and per-query ε come from
-`DP_TOTAL_EPSILON` / `DP_PER_QUERY_EPSILON` (defaults: 5.0 and 0.25).
+`DP_TOTAL_EPSILON` / `DP_PER_QUERY_EPSILON` (defaults: 5.0 and 0.05).
+
+Composition is selected by `DP_COMPOSITION` (default `hybrid`, the min-of-pure-ε-and-zCDP
+accounting; set `pure` for the sequential-composition v1 accounting). Under the hybrid
+rule the guarantee is (ε, δ), where δ is derived from the dataset size at load as
+`min(1e-6, 1/(30n))`; an optional `DP_DELTA` may only *lower* it. A pre-existing
+`budget.db` from the single-ledger schema is migrated in place on first open, preserving
+spent budget.
 
 ## 6. Or run everything with Docker
 

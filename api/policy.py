@@ -17,20 +17,58 @@ from __future__ import annotations
 
 import os
 
+from engine.accountant import CompositionRule, HybridZCDPComposition, PureEpsilonSequential
 from engine.schema import ColumnSpec, Schema
 
 # --- budget policy -------------------------------------------------------------------
-# Total pure-epsilon budget per (identity, epoch), and the flat per-query charge.
-# Both are policy: the LLM never chooses epsilon. 5.0 total at 0.25/query = 20 queries.
+# Total budget per (identity, epoch), and the flat per-query charge. Both are policy:
+# the LLM never chooses epsilon. Under the v2 hybrid accounting, 5.0 total at 0.05/query
+# admits ~308 queries (the zCDP ledger wins at this epsilon); the old 0.25 default would
+# have admitted 20, so 0.05 is chosen to actually exercise the tighter accounting while
+# keeping COUNT noise (scale 1/0.05 = 20) negligible against population aggregates.
 TOTAL_EPSILON = float(os.environ.get("DP_TOTAL_EPSILON", "5.0"))
-PER_QUERY_EPSILON = float(os.environ.get("DP_PER_QUERY_EPSILON", "0.25"))
+PER_QUERY_EPSILON = float(os.environ.get("DP_PER_QUERY_EPSILON", "0.05"))
+
+# Composition rule: "hybrid" (v2, min of pure-epsilon and zCDP) or "pure" (v1). The
+# accountant enforces whichever is configured; the rule is the only thing that changes
+# between the two accountings.
+COMPOSITION = os.environ.get("DP_COMPOSITION", "hybrid")
 
 # Budget epoch. Budget is keyed to (identity, epoch) and persisted; bumping the epoch
-# is the *only* sanctioned way to grant fresh budget.
+# is the *only* sanctioned way to grant fresh budget. It is deliberately NOT bumped for
+# the v1->v2 accounting change: the store migrates in place and preserves spent budget.
 EPOCH = os.environ.get("DP_EPOCH", "v1")
 
 # Identity used when the caller supplies none (single-tenant demo deployment).
 DEFAULT_IDENTITY = "demo"
+
+# delta failure mass for the (epsilon, delta) guarantee. It is NOT a free constant: a
+# delta near 1/n is compatible with fully publishing one person's record, so it is
+# derived from the served dataset's size at load time and kept far below 1/n. The cap
+# means small datasets never get a sloppier delta just for being small.
+DELTA_CAP = 1e-6
+DELTA_MARGIN = 30  # keep delta at least 30x below 1/n (the 2020 US Census margin)
+
+
+def derive_delta(n: int) -> float:
+    """delta = min(DELTA_CAP, 1/(DELTA_MARGIN*n)). An optional operator override (DP_DELTA)
+    may only *lower* delta below the derived value, never raise it: the formula is the
+    policy floor, not a default to be widened."""
+    derived = min(DELTA_CAP, 1.0 / (DELTA_MARGIN * max(n, 1)))
+    override = os.environ.get("DP_DELTA")
+    if override is not None:
+        derived = min(derived, float(override))
+    return derived
+
+
+def build_rule(name: str = COMPOSITION) -> CompositionRule:
+    """Construct the configured composition rule. Rules are stateless, so a fresh one per
+    request is cheap and keeps no cross-request state."""
+    if name in ("hybrid", "hybrid-zcdp"):
+        return HybridZCDPComposition()
+    if name in ("pure", "pure-eps"):
+        return PureEpsilonSequential()
+    raise ValueError(f"unknown DP_COMPOSITION {name!r}; expected 'hybrid' or 'pure'")
 
 # --- published schema ----------------------------------------------------------------
 

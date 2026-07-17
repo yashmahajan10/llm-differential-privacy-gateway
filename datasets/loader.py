@@ -27,6 +27,7 @@ from datasets.dataset_policy import (
     NUMERIC_ONLY_OPS,
     BudgetPolicy,
     ColumnPolicy,
+    CsvReadOptions,
     DatasetPolicy,
     DatasetSource,
     PrivacyUnit,
@@ -127,6 +128,24 @@ def _parse_column(name: str, raw: Mapping) -> ColumnPolicy:
     )
 
 
+def _parse_csv_options(raw: Mapping) -> CsvReadOptions:
+    ctx = "source.csv"
+    if not isinstance(raw, Mapping):
+        raise PolicyError(f"{ctx}: must be a mapping")
+    _reject_unknown(raw, {"header", "names", "delim", "trim_strings"}, ctx)
+    names = raw.get("names")
+    if names is not None:
+        if not isinstance(names, (list, tuple)):
+            raise PolicyError(f"{ctx}: names must be a list")
+        names = tuple(str(n) for n in names)
+    return CsvReadOptions(
+        header=bool(raw.get("header", True)),
+        names=names,
+        delim=str(raw.get("delim", ",")),
+        trim_strings=bool(raw.get("trim_strings", False)),
+    )
+
+
 def _parse_policy(d: Mapping) -> DatasetPolicy:
     if not isinstance(d, Mapping):
         raise PolicyError("policy: must be a mapping")
@@ -135,11 +154,16 @@ def _parse_policy(d: Mapping) -> DatasetPolicy:
     )
 
     src = _require(d, "source", "policy")
-    _reject_unknown(src, {"path", "format", "table"}, "source")
+    _reject_unknown(src, {"path", "format", "table", "csv"}, "source")
+    fmt = str(_require(src, "format", "source"))
+    csv_raw = src.get("csv")
+    if csv_raw is not None and fmt.lower() != "csv":
+        raise PolicyError(f"source: csv read options are only valid when format is 'csv', not '{fmt}'")
     source = DatasetSource(
         path=str(_require(src, "path", "source")),
-        format=str(_require(src, "format", "source")),
+        format=fmt,
         table=str(src.get("table", "data")),
+        csv=_parse_csv_options(csv_raw) if csv_raw is not None else None,
     )
 
     pu = _require(d, "privacy_unit", "policy")

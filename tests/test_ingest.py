@@ -18,6 +18,11 @@ import pytest
 from api.policy import derive_delta
 from datasets.ingest import UnsupportedFormatError, load_dataset
 from datasets.loader import PolicyError, load_policy
+from tests.sample_datasets import (
+    SAMPLE_FORMATS,
+    SAMPLE_ROWS,
+    sample_policy,
+)
 
 
 def _policy(path, fmt: str, **overrides):
@@ -124,3 +129,58 @@ def test_dtype_kind_mismatch_refused_at_load(tmp_path):
         "region": {"publish": True, "kind": "numeric", "range": [0, 10]}})
     with pytest.raises(PolicyError, match="region"):
         load_dataset(policy)
+
+
+# --- every native format loads through the same path (shared sample fixtures) ---------
+
+
+@pytest.mark.parametrize("fmt", SAMPLE_FORMATS)
+def test_load_dataset_over_each_native_format(sample_dataset_files, fmt):
+    # Exercises CSV, Parquet, DuckDB, and SQLite readers uniformly, including the two
+    # database-file paths that had no fixture data before.
+    loaded = load_dataset(sample_policy(sample_dataset_files[fmt], fmt))
+    assert loaded.row_count == len(SAMPLE_ROWS)
+    assert loaded.delta == derive_delta(loaded.row_count)  # delta from the loaded count
+    assert loaded.conn.execute("SELECT COUNT(*) FROM data").fetchone()[0] == len(SAMPLE_ROWS)
+    # A summable column still works end to end over the loaded table.
+    assert loaded.conn.execute("SELECT SUM(salary) FROM data").fetchone()[0] == sum(
+        r[3] for r in SAMPLE_ROWS
+    )
+
+
+def test_all_native_formats_yield_identical_data(sample_dataset_files):
+    # The DuckDB/SQLite readers must agree with the trusted CSV/Parquet paths byte for byte
+    # on the loaded rows; this is the cross-format regression future PRs run against.
+    def rows(fmt):
+        loaded = load_dataset(sample_policy(sample_dataset_files[fmt], fmt))
+        return loaded.conn.execute(
+            "SELECT person_id, age, department, salary FROM data ORDER BY person_id"
+        ).fetchall()
+
+    reference = rows("csv")
+    assert reference == [tuple(r) for r in SAMPLE_ROWS]
+    for fmt in SAMPLE_FORMATS:
+        assert rows(fmt) == reference, f"{fmt} reader disagrees with the csv path"
+
+
+def test_db_source_reads_the_declared_table_name(tmp_path):
+    # A DuckDB/SQLite source reads the policy's `table`, not a hardcoded name. Lock that
+    # wiring with a non-default source table.
+    import duckdb
+
+    src = tmp_path / "named.duckdb"
+    con = duckdb.connect(str(src))
+    con.execute("CREATE TABLE records AS SELECT 40 AS age, 'eng' AS department")
+    con.close()
+    policy = load_policy({
+        "dataset_id": "named",
+        "source": {"path": str(src), "format": "duckdb", "table": "records"},
+        "privacy_unit": {"kind": "row"},
+        "columns": {
+            "age": {"publish": True, "kind": "numeric", "range": [0, 120]},
+            "department": {"publish": True, "kind": "categorical"},
+        },
+        "budget": {"total_epsilon": 1.0, "per_query_epsilon": 0.1},
+    })
+    loaded = load_dataset(policy)
+    assert loaded.conn.execute("SELECT COUNT(*) FROM records").fetchone()[0] == 1

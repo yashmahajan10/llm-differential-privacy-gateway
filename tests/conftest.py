@@ -51,3 +51,13 @@ def census_conn() -> duckdb.DuckDBPyConnection:
     )
     yield conn
     conn.close()
+
+
+@pytest.fixture(scope="session")
+def sample_dataset_files(tmp_path_factory) -> dict[str, Path]:
+    """The canonical synthetic dataset (tests/sample_datasets.py) written once per session
+    into every native ingestion format: {format: path}. Self-contained — no fetched data —
+    so ingestion tests over CSV/Parquet/DuckDB/SQLite always run on every PR."""
+    from tests.sample_datasets import write_all
+
+    return write_all(tmp_path_factory.mktemp("sample_datasets"))

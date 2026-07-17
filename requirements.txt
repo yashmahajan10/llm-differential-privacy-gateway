@@ -10,3 +10,4 @@ fastapi==0.139.0
 uvicorn==0.51.0
 streamlit==1.59.1
 requests==2.34.2
+pyyaml==6.0.3

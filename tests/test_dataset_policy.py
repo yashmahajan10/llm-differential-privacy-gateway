@@ -161,3 +161,33 @@ def test_loader_never_derives_range_or_categories_from_data():
 
 def test_isinstance_dataset_policy():
     assert isinstance(load_policy(VALID_POLICY), DatasetPolicy)
+
+
+def test_categorical_without_categories_is_filter_only_not_refused():
+    # A count/filter-only categorical need not declare a category domain: histogram is only
+    # defaulted in when categories are present, so this loads instead of refusing.
+    p = _mutate()
+    p["columns"]["region"] = {"publish": True, "kind": "categorical"}
+    policy = load_policy(p)  # must not raise
+    region = next(c for c in policy.columns if c.name == "region")
+    assert "histogram" not in region.effective_ops()
+    assert set(region.effective_ops()) == {"count", "filter"}
+
+
+def test_explicit_histogram_without_categories_still_refuses():
+    # Asking for histogram explicitly with no declared bins still fails closed.
+    p = _mutate()
+    p["columns"]["region"] = {"publish": True, "kind": "categorical", "ops": ["histogram"]}
+    with pytest.raises(PolicyError, match="categories"):
+        load_policy(p)
+
+
+def test_load_from_yaml_file(tmp_path):
+    yaml = pytest.importorskip("yaml")
+    path = tmp_path / "policy.yaml"
+    path.write_text(yaml.safe_dump(VALID_POLICY))
+    policy = load_policy(path)
+    assert policy.dataset_id == "acme-customers-2026"
+    # The YAML `range:` key maps onto value_range and is parsed to floats.
+    age = next(c for c in policy.columns if c.name == "age")
+    assert age.value_range == (0.0, 120.0)

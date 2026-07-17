@@ -27,7 +27,11 @@ from validation.policy import ValidationConfig
 # the linter refuses. `filter` means the column may appear in a WHERE predicate.
 _DEFAULT_NUMERIC_OPS_WITH_RANGE = ("count", "sum", "avg", "filter")
 _DEFAULT_NUMERIC_OPS_NO_RANGE = ("count", "filter")
-_DEFAULT_CATEGORICAL_OPS = ("count", "histogram", "filter")
+# Symmetric to numeric: histogram is only defaulted in when the column declares its bins
+# (categories), so a filter/count-only categorical with no declared domain is not forced to
+# refuse. An owner who explicitly asks for histogram without categories still fails closed.
+_DEFAULT_CATEGORICAL_OPS_WITH_CATS = ("count", "histogram", "filter")
+_DEFAULT_CATEGORICAL_OPS_NO_CATS = ("count", "filter")
 
 # Operations that are only meaningful for one kind. Used by the linter to reject an illegal
 # op for a column's kind, and by defaulting above.
@@ -71,7 +75,11 @@ class ColumnPolicy:
                 else _DEFAULT_NUMERIC_OPS_NO_RANGE
             )
         if self.kind == "categorical":
-            return _DEFAULT_CATEGORICAL_OPS
+            return (
+                _DEFAULT_CATEGORICAL_OPS_WITH_CATS
+                if self.categories is not None
+                else _DEFAULT_CATEGORICAL_OPS_NO_CATS
+            )
         return ()
 
     def is_summable(self) -> bool:

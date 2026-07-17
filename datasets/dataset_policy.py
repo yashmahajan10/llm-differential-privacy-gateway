@@ -41,13 +41,31 @@ ALL_OPS = frozenset({"count", "sum", "avg", "histogram", "filter"})
 
 
 @dataclass(frozen=True)
+class CsvReadOptions:
+    """CSV-specific read mechanics, honored only when `format == "csv"`. The defaults
+    describe a standard headered, comma-delimited file with no post-read normalization.
+
+    These are *structural* read details, never policy. `names` supplies column identifiers
+    for a headerless file — still an owner declaration, never derived from data — and
+    `trim_strings` strips surrounding whitespace so a source's padded values match declared
+    categories. Neither touches what is published or how sensitivity is bounded."""
+
+    header: bool = True
+    names: tuple[str, ...] | None = None
+    delim: str = ","
+    trim_strings: bool = False
+
+
+@dataclass(frozen=True)
 class DatasetSource:
     """Where the data lives and how to read it. `format` is checked against an allowlist of
-    structured readers at ingestion time (that is 3.C's job); the policy just records it."""
+    structured readers at ingestion time; the policy just records it. `csv` carries the
+    optional CSV read mechanics above and is meaningful only when `format == "csv"`."""
 
     path: str
     format: str
     table: str = "data"
+    csv: CsvReadOptions | None = None
 
 
 @dataclass(frozen=True)

@@ -12,23 +12,40 @@ it happily, so a passing test proves the format is honored as policy, not guesse
 
 from __future__ import annotations
 
+import duckdb
 import pytest
 
+from api.policy import derive_delta
 from datasets.ingest import UnsupportedFormatError, load_dataset
-from datasets.loader import load_policy
+from datasets.loader import PolicyError, load_policy
 
 
-def _policy(path, fmt: str):
-    """A minimal, lint-clean row-unit policy over one numeric column, at the given source."""
-    return load_policy(
-        {
-            "dataset_id": "ingest-test",
-            "source": {"path": str(path), "format": fmt},
-            "privacy_unit": {"kind": "row"},
-            "columns": {"age": {"publish": True, "kind": "numeric", "range": [0, 120]}},
-            "budget": {"total_epsilon": 1.0, "per_query_epsilon": 0.1},
-        }
-    )
+def _policy(path, fmt: str, **overrides):
+    """A minimal, lint-clean row-unit policy over one numeric and one categorical column at
+    the given source. `overrides` splice into the policy dict (e.g. columns, budget, source)."""
+    doc = {
+        "dataset_id": "ingest-test",
+        "source": {"path": str(path), "format": fmt},
+        "privacy_unit": {"kind": "row"},
+        "columns": {
+            "age": {"publish": True, "kind": "numeric", "range": [0, 120]},
+            "region": {"publish": True, "kind": "categorical"},
+        },
+        "budget": {"total_epsilon": 1.0, "per_query_epsilon": 0.1},
+    }
+    doc.update(overrides)
+    return load_policy(doc)
+
+
+def _write_parquet(path, rows: list[tuple]) -> None:
+    con = duckdb.connect()
+    con.execute("CREATE TABLE t (age INTEGER, region VARCHAR)")
+    con.executemany("INSERT INTO t VALUES (?, ?)", rows)
+    con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
+    con.close()
+
+
+# --- the allowlist gate (fail closed, never sniff) -----------------------------------
 
 
 def test_unlisted_format_refused_at_load(tmp_path):
@@ -39,4 +56,71 @@ def test_unlisted_format_refused_at_load(tmp_path):
     data.write_text("age\n1\n2\n")
     policy = _policy(data, "xlsx")
     with pytest.raises(UnsupportedFormatError):
+        load_dataset(policy)
+
+
+# --- a self-describing format loads, and delta comes from the row count ---------------
+
+
+def test_parquet_loads_and_delta_from_row_count(tmp_path):
+    src = tmp_path / "d.parquet"
+    _write_parquet(src, [(30, "N"), (40, "S"), (50, "E")])
+    loaded = load_dataset(_policy(src, "parquet"))
+    assert loaded.row_count == 3
+    assert loaded.conn.execute("SELECT COUNT(*) FROM data").fetchone()[0] == 3
+    # delta is derived from the loaded count via the shared helper, not hardcoded.
+    assert loaded.delta == derive_delta(3)
+
+
+def test_delta_override_only_lowers(tmp_path):
+    src = tmp_path / "d.parquet"
+    _write_parquet(src, [(30, "N"), (40, "S"), (50, "E")])
+    floor = derive_delta(3)
+    # An override below the size-derived floor is used; one above it is ignored (min).
+    lower = load_dataset(_policy(src, "parquet", budget={
+        "total_epsilon": 1.0, "per_query_epsilon": 0.1, "delta_override": floor / 10}))
+    higher = load_dataset(_policy(src, "parquet", budget={
+        "total_epsilon": 1.0, "per_query_epsilon": 0.1, "delta_override": min(floor * 10, 0.9)}))
+    assert lower.delta == floor / 10
+    assert higher.delta == floor
+
+
+# --- CSV read options: headerless names + whitespace trimming -------------------------
+
+
+def test_headerless_csv_names_and_trims(tmp_path):
+    # No header row; string values padded with a leading space (like the Adult raw file).
+    src = tmp_path / "d.csv"
+    src.write_text("30, N\n40, S\n40, N\n")
+    policy = _policy(src, "csv", source={
+        "path": str(src), "format": "csv",
+        "csv": {"header": False, "names": ["age", "region"], "trim_strings": True}})
+    loaded = load_dataset(policy)
+    regions = {r[0] for r in loaded.conn.execute("SELECT region FROM data").fetchall()}
+    assert regions == {"N", "S"}  # trimmed to match a declared category domain
+    assert loaded.row_count == 3
+
+
+# --- re-lint against the loaded structure: fail closed (section 3.C step 2) ------------
+
+
+def test_missing_published_column_refused_at_load(tmp_path):
+    src = tmp_path / "d.parquet"
+    _write_parquet(src, [(30, "N")])
+    # Publish a column the source does not have; the linter must refuse at load.
+    policy = _policy(src, "parquet", columns={
+        "age": {"publish": True, "kind": "numeric", "range": [0, 120]},
+        "ghost": {"publish": True, "kind": "numeric", "range": [0, 1]}})
+    with pytest.raises(PolicyError, match="ghost"):
+        load_dataset(policy)
+
+
+def test_dtype_kind_mismatch_refused_at_load(tmp_path):
+    src = tmp_path / "d.parquet"
+    _write_parquet(src, [(30, "N")])
+    # `region` is VARCHAR in the source but declared numeric; the kind/dtype check refuses.
+    policy = _policy(src, "parquet", columns={
+        "age": {"publish": True, "kind": "numeric", "range": [0, 120]},
+        "region": {"publish": True, "kind": "numeric", "range": [0, 10]}})
+    with pytest.raises(PolicyError, match="region"):
         load_dataset(policy)

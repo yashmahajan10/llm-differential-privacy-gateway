@@ -8,6 +8,11 @@ Two safety properties live here:
   - Filters become a parameterized WHERE: columns are checked against the schema and
     operators against a fixed set, and values are bound as SQL parameters, never
     interpolated, so a filter cannot inject SQL.
+
+Filter *values* are bound as parameters; identifiers (column and table names) cannot be
+parameterized in SQL, so every one is routed through quote_ident before interpolation.
+This matters once names come from owner-authored policy rather than a trusted hardcoded
+schema: they are then attacker-shaped input to string-built SQL.
 """
 
 from __future__ import annotations
@@ -26,6 +31,14 @@ TABLE = "data"
 _OPS = {"==": "=", "!=": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
 
 
+def quote_ident(name: str) -> str:
+    """Quote a SQL identifier (column or table name): wrap in double quotes and escape
+    any embedded double-quote by doubling it. This neutralizes any identifier, however
+    awkward, so an owner-authored column or table name cannot break out of the string-
+    built SQL. Values are never passed here — they are bound as parameters."""
+    return '"' + name.replace('"', '""') + '"'
+
+
 def validate_filters(filters: tuple[Filter, ...], schema: Schema) -> None:
     """Reject any filter whose column is not on the schema or whose operator is not
     permitted. Pure check; raises on the first problem."""
@@ -41,14 +54,14 @@ def _where(filters: tuple[Filter, ...], schema: Schema) -> tuple[str, list]:
     validate_filters(filters, schema)
     if not filters:
         return "", []
-    clauses = [f"{f.column} {_OPS[f.op]} ?" for f in filters]
+    clauses = [f"{quote_ident(f.column)} {_OPS[f.op]} ?" for f in filters]
     params = [f.value for f in filters]
     return " WHERE " + " AND ".join(clauses), params
 
 
 def _clamped(column: str, low: float, high: float) -> str:
     """SQL that clamps `column` into [low, high] before it is aggregated."""
-    return f"GREATEST(LEAST({column}, {high!r}), {low!r})"
+    return f"GREATEST(LEAST({quote_ident(column)}, {high!r}), {low!r})"
 
 
 def true_count(
@@ -58,7 +71,9 @@ def true_count(
     table: str = TABLE,
 ) -> float:
     where, params = _where(filters, schema)
-    (value,) = conn.execute(f"SELECT COUNT(*) FROM {table}{where}", params).fetchone()
+    (value,) = conn.execute(
+        f"SELECT COUNT(*) FROM {quote_ident(table)}{where}", params
+    ).fetchone()
     return float(value)
 
 
@@ -72,7 +87,10 @@ def true_sum(
     table: str = TABLE,
 ) -> float:
     where, params = _where(filters, schema)
-    sql = f"SELECT COALESCE(SUM({_clamped(column, low, high)}), 0.0) FROM {table}{where}"
+    sql = (
+        f"SELECT COALESCE(SUM({_clamped(column, low, high)}), 0.0) "
+        f"FROM {quote_ident(table)}{where}"
+    )
     (value,) = conn.execute(sql, params).fetchone()
     return float(value)
 
@@ -88,8 +106,9 @@ def true_histogram(
     """Counts per declared category, zero-filled and in declared order. Categories not
     in the declared domain are not reported, so the bin set is fixed in advance."""
     where, params = _where(filters, schema)
+    gb = quote_ident(group_by)
     rows = conn.execute(
-        f"SELECT {group_by}, COUNT(*) FROM {table}{where} GROUP BY {group_by}", params
+        f"SELECT {gb}, COUNT(*) FROM {quote_ident(table)}{where} GROUP BY {gb}", params
     ).fetchall()
     counts = {key: float(n) for key, n in rows}
     return {cat: counts.get(cat, 0.0) for cat in categories}

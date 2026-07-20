@@ -136,15 +136,14 @@ schemas are generated from the dataset policy: published columns only, operation
 constrained by column kind. No `ANTHROPIC_API_KEY` is needed — the client agent is the
 intelligence.
 
-Register it in `~/Library/Application Support/Claude/claude_desktop_config.json`
-(macOS):
+Install the console entry point once (`pip install -e .`), then register it in
+`~/Library/Application Support/Claude/claude_desktop_config.json` (macOS):
 
 ```json
 {
   "mcpServers": {
     "dp-gateway": {
-      "command": "/absolute/path/to/llm-dp/venv/bin/python",
-      "args": ["-m", "mcp_server"],
+      "command": "/absolute/path/to/llm-dp/venv/bin/dp-mcp",
       "cwd": "/absolute/path/to/llm-dp",
       "env": { "DP_IDENTITY": "demo" }
     }
@@ -154,10 +153,46 @@ Register it in `~/Library/Application Support/Claude/claude_desktop_config.json`
 
 By default it serves the bundled Adult dataset (run `python scripts/fetch_data.py`
 first). Point `DP_POLICY` at an owner-authored policy YAML to serve another dataset,
-and `BUDGET_DB_PATH` at the persistent budget ledger (defaults to `data/budget.db` —
-budget is keyed to identity and dataset, so reconnecting never refreshes it).
+`BUDGET_DB_PATH` at the persistent budget ledger (defaults to `data/budget.db`), and
+`AUDIT_LOG_PATH` at the audit trail (defaults to `data/audit.log`; set it empty to
+disable). Budget is keyed to identity, epoch, and dataset, so reconnecting never
+refreshes it.
 
-The dataset is the public **UCI Adult / Census Income** dataset — the standard benchmark in the differential privacy literature, which means the attack-vs-ε results here are directly comparable to published work. It contains no private data to begin with, so the repository is safe to publish; the privacy machinery is demonstrated *as if* the records were sensitive.
+**What the server guarantees.** Every tool call is answered under differential privacy
+via the Laplace mechanism, or refused — there is no un-noised path and no way to retrieve
+an individual row. Concretely:
+
+- **Per-query cost.** Each answered query spends a fixed `per_query_epsilon` (0.05 on the
+  bundled policy) from a finite, persisted `(ε_total, δ)` budget keyed to your identity,
+  epoch, and dataset. Every result — and `get_budget` — reports the remaining budget, so
+  the agent can plan the few questions that matter rather than probe.
+- **Privacy unit.** The unit protected is one row on the bundled dataset (one person =
+  one row); for a policy that declares an `entity` unit, it is one entity contributing at
+  most *k* rows, with the noise scaled to *k* — never rows silently treated as people.
+- **Refusal semantics.** When the budget cannot cover a query the server returns a
+  first-class result of kind `"refusal"`, never a noisier answer and never an error to
+  retry. A refusal is a policy outcome to respect; exhaustion is by design (see the
+  budget-lifecycle discussion in [`DESIGN.md`](./DESIGN.md) section 5.4).
+- **Audit trail.** Below the trust boundary the service appends one record per *answered*
+  release to `AUDIT_LOG_PATH` — identity, the validated query AST, the epsilon charged,
+  and the remaining budget — with no raw data value and no answer figure. It records what
+  actually ran and what it cost, so a deployment can reconstruct exactly how a budget was
+  spent.
+
+**What this MCP surface is *not*, and who should NOT rely on it.** This is a showcase of
+the trust-boundary and budget discipline, not a hardened production service. It runs over
+stdio as a **single local principal** who owns the machine: that principal can rotate the
+epoch or delete the budget file to start fresh, so the "an external party burns budget and
+cannot get it back" property is *demonstrated in mechanism, not enforced against a remote
+adversary* — that needs the OAuth identity and multi-tenant plane split that are
+deliberately later work. The noise sampler also has a known floating-point least-
+significant-bit side channel (Mironov 2012; see [`DESIGN.md`](./DESIGN.md) section 5.5)
+that is out of scope here. **Do not** point this at real regulated data (PHI, PII under a
+compliance regime) or treat it as a substitute for a vetted DP library in a deployment
+where an untrusted party can authenticate; the honest scope is one-row-per-subject demo
+datasets and a local, trusted operator.
+
+The bundled dataset is the public **UCI Adult / Census Income** dataset — the standard benchmark in the differential privacy literature, which means the attack-vs-ε results here are directly comparable to published work. It contains no private data to begin with, so the repository is safe to publish; the privacy machinery is demonstrated *as if* the records were sensitive.
 
 ---
 

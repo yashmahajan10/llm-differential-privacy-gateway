@@ -58,6 +58,7 @@ from engine.accountant import BudgetAccountant
 from engine.ast import Filter, HistogramQuery
 from engine.budget_store import SQLiteBudgetStore
 from engine.engine import Engine
+from engine.executor import quote_ident
 from engine.mechanism import LaplaceMechanism
 from engine.result import HistogramBin, HistogramResult, Refusal
 from engine.schema import ColumnSpec, Schema
@@ -141,8 +142,9 @@ def select_target(conn: duckdb.DuckDBPyConnection, table: str = "data") -> Targe
     Returns a Target if a unique oldest female exists; raises PreconditionError
     otherwise. Never returns a bogus target — caller can rely on the struct.
     """
+    qt = quote_ident(table)
     rows = conn.execute(
-        f"SELECT age, diagnosis, COUNT(*) OVER () AS group_size FROM {table} "
+        f"SELECT age, diagnosis, COUNT(*) OVER () AS group_size FROM {qt} "
         f"WHERE sex = 'F' ORDER BY age DESC"
     ).fetchall()
 
@@ -159,7 +161,7 @@ def select_target(conn: duckdb.DuckDBPyConnection, table: str = "data") -> Targe
 
     # Full Alice row for the narrative.
     alice = conn.execute(
-        f"SELECT * FROM {table} WHERE sex = 'F' AND age = ?", [top_age]
+        f"SELECT * FROM {qt} WHERE sex = 'F' AND age = ?", [top_age]
     ).fetchall()
     if len(alice) != 1:
         raise PreconditionError(
@@ -218,17 +220,18 @@ def true_histogram_dp_off(
 
     Returns a zero-filled dict over all declared categories, so categories absent from
     the query result appear as 0 rather than being missing from the diff arithmetic.
-    Values are bound as SQL parameters; column names are the trusted hardcoded schema
-    constants 'diagnosis' and filter columns — no owner-supplied input reaches here.
+    Values are bound as SQL parameters; identifiers (column names, table name) are
+    quoted via quote_ident, consistent with engine/executor.py.
     """
     _OPS = {"==": "=", "<=": "<=", ">=": ">=", "<": "<", ">": ">"}
     clauses, params = [], []
     for f in filters:
-        clauses.append(f"{f.column} {_OPS[f.op]} ?")
+        clauses.append(f"{quote_ident(f.column)} {_OPS[f.op]} ?")
         params.append(f.value)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    diag = quote_ident("diagnosis")
     rows = conn.execute(
-        f"SELECT diagnosis, COUNT(*) FROM {table}{where} GROUP BY diagnosis", params
+        f"SELECT {diag}, COUNT(*) FROM {quote_ident(table)}{where} GROUP BY {diag}", params
     ).fetchall()
     counts = {key: int(n) for key, n in rows}
     return {cat: counts.get(cat, 0) for cat in CATEGORIES}

@@ -38,8 +38,9 @@ from engine.budget_store import BudgetStore, SQLiteBudgetStore
 from engine.engine import Engine
 from engine.result import DPResult, HistogramResult, Refusal
 from engine.schema import Schema
+from validation.policy import ValidationConfig
 from validation.repair import Compiler, CompilerUnavailableError, repair_loop
-from validation.result import Refused
+from validation.result import Refused, Rejected
 from validation.validator import Validator
 
 StoreFactory = Callable[[str | Path], BudgetStore]
@@ -106,6 +107,7 @@ class AnalyticsService:
         compiler: Compiler | None = None,
         dataset_id: str | None = None,
         delta: float | None = None,
+        validation_config: ValidationConfig | None = None,
         store_factory: StoreFactory = SQLiteBudgetStore,
         table: str = "data",
     ) -> None:
@@ -113,7 +115,7 @@ class AnalyticsService:
         self._schema = schema
         self._store_path = Path(store_path)
         self._compiler = compiler
-        self._validator = Validator(schema)
+        self._validator = Validator(schema, config=validation_config)
         self._total_epsilon = total_epsilon
         self._per_query_epsilon = per_query_epsilon
         self._epoch = epoch
@@ -179,10 +181,20 @@ class AnalyticsService:
 
     # --- execution -------------------------------------------------------------------
 
-    def execute(self, query: Query, identity: str) -> DPResult | HistogramResult | Refusal:
-        """Answer an already-built (untrusted) AST under DP. The engine validates,
-        charges, clamps, noises, and refuses on exhaustion - this method adds only the
-        per-call store and cursor."""
+    def execute(
+        self, query: Query, identity: str
+    ) -> Rejected | DPResult | HistogramResult | Refusal:
+        """Answer an already-built (untrusted) AST under DP. This is a direct-AST path -
+        the MCP structured tools and any other transport hand it a query the agent built,
+        so the full validation layer must run here, below every surface. The trusted
+        validator gates first (allowlist, declared-range, group-cardinality, and the
+        filter-narrowing/max-filters guards); on failure it returns a structured Rejected
+        and nothing is opened or charged - a rejection spends no budget. Only an accepted
+        query reaches the engine, which charges, clamps, noises, and refuses on
+        exhaustion."""
+        outcome = self._validator.validate(query)
+        if isinstance(outcome, Rejected):
+            return outcome
         store = self._store_factory(self._store_path)
         try:
             engine = Engine(

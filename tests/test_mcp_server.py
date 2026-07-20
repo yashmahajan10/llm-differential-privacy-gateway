@@ -251,6 +251,28 @@ def test_count_answers_with_interval_and_decrements_budget(tmp_path):
     assert second["remaining_epsilon"] == pytest.approx(4.0)
 
 
+def test_every_query_tool_result_carries_remaining_budget(tmp_path):
+    # The remaining budget rides on EVERY answer, not just get_budget, so a looping agent
+    # can self-throttle before the hard refusal and the demo shows the budget ticking down
+    # without narration. Pin it on all four query tools so the field cannot silently
+    # regress off any one of them.
+    server = _server(tmp_path)
+    calls = (
+        ("count", {}),
+        ("sum", {"column": "age"}),
+        ("average", {"column": "income"}),
+        ("histogram", {"group_by": "region"}),
+    )
+    remaining = []
+    for name, arguments in calls:
+        payload = _payload(_call_tool(server, name, arguments))
+        assert "remaining_epsilon" in payload, f"{name} answer omits remaining_epsilon"
+        remaining.append(payload["remaining_epsilon"])
+    # Each query spent per_query_epsilon (0.5) from a 5.0 budget, in order, so the budget
+    # rides down monotonically: 4.5, 4.0, 3.5, 3.0.
+    assert remaining == [pytest.approx(v) for v in (4.5, 4.0, 3.5, 3.0)]
+
+
 # --- exhausted budget refuses as a result, never an error, never a noisier answer ----
 
 

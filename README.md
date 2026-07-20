@@ -126,6 +126,37 @@ docker compose up              # brings up the engine, API, and UI
 For a local (non-Docker) setup, running the tests, and configuration knobs
 (budget size, epoch, identities), see [`SETUP.md`](./SETUP.md).
 
+### Use it from Claude Desktop (MCP)
+
+The gateway also runs as an MCP stdio server, so any MCP-capable agent can ask
+aggregate questions directly — the agent becomes the untrusted query author, and the
+same trusted validator/engine/budget sit below it. The querying surface exposes only
+structured tools (`count`, `sum`, `average`, `histogram`, `get_budget`) whose argument
+schemas are generated from the dataset policy: published columns only, operations
+constrained by column kind. No `ANTHROPIC_API_KEY` is needed — the client agent is the
+intelligence.
+
+Register it in `~/Library/Application Support/Claude/claude_desktop_config.json`
+(macOS):
+
+```json
+{
+  "mcpServers": {
+    "dp-gateway": {
+      "command": "/absolute/path/to/llm-dp/venv/bin/python",
+      "args": ["-m", "mcp_server"],
+      "cwd": "/absolute/path/to/llm-dp",
+      "env": { "DP_IDENTITY": "demo" }
+    }
+  }
+}
+```
+
+By default it serves the bundled Adult dataset (run `python scripts/fetch_data.py`
+first). Point `DP_POLICY` at an owner-authored policy YAML to serve another dataset,
+and `BUDGET_DB_PATH` at the persistent budget ledger (defaults to `data/budget.db` —
+budget is keyed to identity and dataset, so reconnecting never refreshes it).
+
 The dataset is the public **UCI Adult / Census Income** dataset — the standard benchmark in the differential privacy literature, which means the attack-vs-ε results here are directly comparable to published work. It contains no private data to begin with, so the repository is safe to publish; the privacy machinery is demonstrated *as if* the records were sensitive.
 
 ---

@@ -1,0 +1,34 @@
+dataset_id: patients-demo
+source:
+  path: datasets/samples/patients.csv
+  format: csv
+privacy_unit:
+  kind: row
+columns:
+  patient_id:
+    publish: false
+  name:
+    publish: false
+  age:
+    publish: true
+    kind: numeric
+    range: [0, 120]
+  zip:
+    publish: false
+  sex:
+    publish: true
+    kind: categorical
+    categories: [M, F]
+  diagnosis:
+    publish: true
+    kind: categorical
+    categories: [healthy, flu, hypertension, diabetes, cancer]
+budget:
+  total_epsilon: 5.0
+  per_query_epsilon: 0.25
+  epoch: v1
+  composition: hybrid
+limits:
+  max_groups: 5
+  max_filters: 3
+  min_window_fraction: 0.05

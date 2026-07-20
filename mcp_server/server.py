@@ -51,6 +51,7 @@ from mcp_server.serialize import (
     serialize_schema,
 )
 from service.analytics import AnalyticsService
+from service.audit import AuditLog
 from validation.result import Rejected
 
 
@@ -116,13 +117,15 @@ def create_server(
     *,
     identity: str,
     delta: float | None = None,
+    audit_log: AuditLog | None = None,
 ) -> FastMCP:
     """Build a FastMCP server whose querying tools are generated from `policy`.
 
     `identity` is fixed for the life of the server (stdio single principal) and is never
     exposed as a tool argument. `delta` overrides the dataset-size-derived delta (the
     stdio entry point passes the loaded dataset's delta); absent that, the policy's own
-    delta override is honored, else the service derives it from the row count.
+    delta override is honored, else the service derives it from the row count. `audit_log`,
+    if given, records every answered release below the trust boundary.
     """
     budget = policy.budget
     service = AnalyticsService(
@@ -137,6 +140,7 @@ def create_server(
         delta=delta if delta is not None else budget.delta_override,
         validation_config=policy.limits,
         contribution_bound=policy.privacy_unit.contribution_bound(),
+        audit_log=audit_log,
     )
 
     mcp = FastMCP("dp-gateway")

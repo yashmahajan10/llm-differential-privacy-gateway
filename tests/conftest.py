@@ -54,6 +54,16 @@ def census_conn() -> duckdb.DuckDBPyConnection:
 
 
 @pytest.fixture(scope="session")
+def patients_conn() -> duckdb.DuckDBPyConnection:
+    """Patients synthetic dataset loaded into DuckDB. Always available — the CSV is
+    committed, so no env gate or skip needed."""
+    from attacks.patients_alice import load_patients
+    conn = load_patients()
+    yield conn
+    conn.close()
+
+
+@pytest.fixture(scope="session")
 def sample_dataset_files(tmp_path_factory) -> dict[str, Path]:
     """The canonical synthetic dataset (tests/sample_datasets.py) written once per session
     into every native ingestion format: {format: path}. Self-contained — no fetched data —

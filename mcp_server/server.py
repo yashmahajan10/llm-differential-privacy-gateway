@@ -61,12 +61,21 @@ def _guarantee_text(policy: DatasetPolicy, service: AnalyticsService, identity: 
     report = service.budget_report(identity).report
     unit = policy.privacy_unit
     eps_q = service.per_query_epsilon
+    if unit.kind == "entity":
+        unit_sentence = (
+            f"Privacy unit: one {unit.entity_column} (an entity, what is protected). Each "
+            f"contributes at most {unit.contribution_bound()} rows (enforced at ingestion), "
+            "and the noise is calibrated to that bound, so no one entity's presence or "
+            "absence measurably changes an answer."
+        )
+    else:
+        unit_sentence = "Privacy unit: one row (what is protected)."
     return (
         "This gateway answers only aggregate queries under differential privacy "
         "(the Laplace mechanism). Every answer is deliberately noised so that no single "
         f"{unit.kind}'s presence or absence measurably changes it.\n\n"
         f"Guarantee: {report.guarantee}\n"
-        f"Privacy unit: one {unit.kind} (what is protected).\n"
+        f"{unit_sentence}\n"
         f"Per-query cost: epsilon = {eps_q} is charged from a finite, persisted budget "
         "keyed to your identity and epoch. Reconnecting does not refresh it.\n\n"
         "Reading an answer: a scalar result is a true value plus calibrated noise; use "

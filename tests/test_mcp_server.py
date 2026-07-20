@@ -309,3 +309,65 @@ def test_resources_and_prompt_are_registered(tmp_path):
     text = guarantee[0].content
     assert "differential privacy" in text
     assert "refus" in text  # refusal semantics are stated, not hidden
+
+
+# --- entity privacy unit loads and serves end to end ---------------------------------
+
+
+def _entity_server(tmp_path):
+    """An entity-unit deployment through the real ingestion path: a CSV where each customer
+    owns several rows, loaded under an entity policy (max_contributions = 2) so the cap and
+    the k-scaling are both exercised behind the MCP surface."""
+    from datasets.ingest import load_dataset
+    from mcp_server.server import create_server
+
+    csv = tmp_path / "events.csv"
+    lines = ["customer_id,plan"]
+    for cid in range(1, 21):  # 20 customers, 4 rows each -> capped to 2
+        lines += [f"{cid},premium", f"{cid},premium", f"{cid},basic", f"{cid},basic"]
+    csv.write_text("\n".join(lines) + "\n")
+
+    policy = DatasetPolicy(
+        dataset_id="mcp-entity-test",
+        source=DatasetSource(path=str(csv), format="csv"),
+        privacy_unit=PrivacyUnit(
+            kind="entity", entity_column="customer_id", max_contributions=2
+        ),
+        columns=(
+            ColumnPolicy(name="customer_id", publish=False),
+            ColumnPolicy(
+                name="plan", publish=True, kind="categorical", categories=("premium", "basic")
+            ),
+        ),
+        budget=BudgetPolicy(
+            total_epsilon=5.0, per_query_epsilon=0.5, epoch="test", composition="pure"
+        ),
+    )
+    loaded = load_dataset(policy)
+    return create_server(
+        policy, loaded.conn, tmp_path / "budget.db", identity="tester", delta=loaded.delta
+    )
+
+
+def test_entity_policy_loads_and_serves(tmp_path):
+    # The whole entity path behind the surface: ingestion capped each customer to 2 rows,
+    # the count tool answers, and the budget depletes exactly as for a row-unit deployment.
+    server = _entity_server(tmp_path)
+
+    first = _payload(_call_tool(server, "count", {}))
+    assert first["kind"] == "scalar"
+    assert first["margin"] > 0
+    assert first["remaining_epsilon"] == pytest.approx(4.5)
+
+    second = _payload(_call_tool(server, "count", {}))
+    assert second["remaining_epsilon"] == pytest.approx(4.0)
+
+
+def test_entity_guarantee_names_the_unit(tmp_path):
+    # The guarantee resource states the entity unit honestly: the individual protected is a
+    # customer, contributing at most max_contributions rows.
+    server = _entity_server(tmp_path)
+    guarantee = anyio.run(lambda: server.read_resource("dp://guarantee"))
+    text = list(guarantee)[0].content
+    assert "customer_id" in text
+    assert "at most 2 rows" in text

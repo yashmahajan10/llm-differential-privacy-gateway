@@ -110,6 +110,7 @@ class AnalyticsService:
         validation_config: ValidationConfig | None = None,
         store_factory: StoreFactory = SQLiteBudgetStore,
         table: str = "data",
+        contribution_bound: int = 1,
     ) -> None:
         self._conn = conn
         self._schema = schema
@@ -123,6 +124,9 @@ class AnalyticsService:
         self._dataset_id = dataset_id
         self._store_factory = store_factory
         self._table = table
+        # The privacy unit's k, passed to every Engine so Δf is calibrated to one entity
+        # (k rows) rather than one row. 1 for the row unit; the policy layer derives it.
+        self._contribution_bound = contribution_bound
         # delta is derived from the served dataset's size (kept far below 1/n) unless an
         # explicit policy/deployment override is supplied. Derived once at construction:
         # the row count is fixed for the life of the loaded table.
@@ -204,6 +208,7 @@ class AnalyticsService:
                 self._schema,
                 self._accountant(identity, store),
                 table=self._table,
+                contribution_bound=self._contribution_bound,
             )
             return engine.answer(query, self._per_query_epsilon)
         finally:

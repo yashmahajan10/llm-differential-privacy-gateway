@@ -127,6 +127,7 @@ def create_server(
         dataset_id=policy.dataset_id,
         delta=delta if delta is not None else budget.delta_override,
         validation_config=policy.limits,
+        contribution_bound=policy.privacy_unit.contribution_bound(),
     )
 
     mcp = FastMCP("dp-gateway")

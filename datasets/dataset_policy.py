@@ -108,14 +108,23 @@ class ColumnPolicy:
 
 @dataclass(frozen=True)
 class PrivacyUnit:
-    """The individual DP protects. `row` treats one row as one person (the v1 default).
-    `entity` would scale sensitivity by a per-entity contribution bound; it requires
-    `entity_column` and `max_contributions`, and is fail-closed until the engine enforces
-    the k-scaling."""
+    """The individual DP protects. `row` treats one row as one person. `entity` treats one
+    distinct `entity_column` value as one person, contributing at most `max_contributions`
+    rows: ingestion caps each entity to that many rows, and every op's sensitivity scales
+    by it. An entity unit requires both `entity_column` and `max_contributions`."""
 
     kind: str                                     # "row" | "entity"
     entity_column: str | None = None
     max_contributions: int | None = None
+
+    def contribution_bound(self) -> int:
+        """Max rows one individual contributes: 1 for the row unit, `max_contributions`
+        for an entity unit. This is the k every op's Δf scales by. The linter guarantees a
+        loaded entity policy has an integer `max_contributions` >= 1, so this is total for
+        any policy that passed load."""
+        if self.kind == "entity":
+            return int(self.max_contributions)
+        return 1
 
 
 @dataclass(frozen=True)

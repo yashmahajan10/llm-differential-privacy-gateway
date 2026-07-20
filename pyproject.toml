@@ -24,6 +24,7 @@ dependencies = [
     "streamlit>=1.59",
     "requests>=2.34",
     "pyyaml>=6.0",       # owner-authored dataset policy files
+    "mcp==1.28.1",       # MCP stdio server (pinned; dynamic tool APIs verified against this version)
 ]
 
 [project.optional-dependencies]
@@ -41,4 +42,4 @@ Repository = "https://github.com/yashmahajan10/llm-differential-privacy-gateway"
 # currently started via uvicorn/streamlit directly (see SETUP.md).
 
 [tool.setuptools]
-packages = ["api", "attacks", "compiler", "datasets", "engine", "ui", "validation"]
+packages = ["api", "attacks", "compiler", "datasets", "engine", "identity", "mcp_server", "service", "ui", "validation"]

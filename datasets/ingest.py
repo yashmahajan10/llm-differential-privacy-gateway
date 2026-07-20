@@ -121,6 +121,34 @@ def _structural_schema(conn: duckdb.DuckDBPyConnection, table: str) -> dict[str,
     return {row[0]: row[1] for row in rows}
 
 
+def _cap_entity_contributions(
+    conn: duckdb.DuckDBPyConnection, table: str, entity_column: str, k: int
+) -> None:
+    """Keep at most k rows per entity, deterministically. This is what makes the entity
+    unit's sensitivity bound real: after it, adding or removing one entity changes at most
+    k rows, so every op's Δf is at most k times its per-row value.
+
+    The truncation acts on each entity independently — `row_number()` partitioned by the
+    entity column reads only that entity's rows to decide which survive — which is the
+    property the sensitivity argument needs. Ordering by every column makes the surviving
+    set independent of source read order and reproducible across re-ingestion (an attacker
+    gains nothing by reloading); ties are fully identical rows, interchangeable, so the
+    surviving multiset is well-defined. k is a linter-validated int, interpolated as an
+    integer literal; identifiers go through `_quote_ident`.
+    """
+    columns = list(_structural_schema(conn, table))
+    quoted = _quote_ident(table)
+    tmp = _quote_ident(f"_capped_{table}")
+    partition = _quote_ident(entity_column)
+    order_by = ", ".join(_quote_ident(c) for c in columns)
+    conn.execute(
+        f"CREATE TABLE {tmp} AS SELECT * FROM {quoted} "
+        f"QUALIFY row_number() OVER (PARTITION BY {partition} ORDER BY {order_by}) <= {int(k)}"
+    )
+    conn.execute(f"DROP TABLE {quoted}")
+    conn.execute(f"ALTER TABLE {tmp} RENAME TO {quoted}")
+
+
 def _resolve_delta(policy: DatasetPolicy, n: int) -> float:
     """delta derived from the row count via the shared helper, then lowered (never raised)
     by an owner `delta_override`. The size-derived value is the policy floor."""
@@ -137,8 +165,8 @@ def load_dataset(policy: DatasetPolicy) -> LoadedDataset:
 
     Steps: refuse an unlisted format (never sniff); read via the allowlisted reader into the
     policy's table; re-lint against the loaded structure so a missing published column or a
-    kind/dtype mismatch refuses; derive delta from the row count. Entity privacy units are
-    refused by the linter here as they are at policy load (row-level only for now)."""
+    kind/dtype mismatch refuses; cap per-entity rows when the privacy unit is entity; derive
+    delta from the (post-cap) row count."""
     source = policy.source
     if source.format.lower() not in _NATIVE_FORMATS:
         raise UnsupportedFormatError(
@@ -157,6 +185,13 @@ def load_dataset(policy: DatasetPolicy) -> LoadedDataset:
     # Verify the loaded structure against the policy (published columns exist; declared
     # kinds match source dtypes). Reuses the same fail-closed linter as policy load.
     lint_policy(policy, _structural_schema(conn, source.table))
+
+    # Enforce the entity contribution bound before anything is measured, so the delta and
+    # row count below reflect the bounded table the engine actually serves. The linter has
+    # already guaranteed a valid entity_column and max_contributions by this point.
+    pu = policy.privacy_unit
+    if pu.kind == "entity":
+        _cap_entity_contributions(conn, source.table, pu.entity_column, pu.contribution_bound())
 
     n = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     return LoadedDataset(conn=conn, delta=_resolve_delta(policy, n), row_count=n)

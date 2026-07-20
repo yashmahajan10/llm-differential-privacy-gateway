@@ -184,3 +184,65 @@ def test_db_source_reads_the_declared_table_name(tmp_path):
     })
     loaded = load_dataset(policy)
     assert loaded.conn.execute("SELECT COUNT(*) FROM records").fetchone()[0] == 1
+
+
+# --- entity contribution bounding (the ingestion cap) --------------------------------
+#
+# _cap_entity_contributions is the truncation T behind the entity-unit guarantee. Until
+# the linter accepts entity policies it is unreachable through load_dataset, so it is
+# pinned directly here: it is guarantee-critical and gets its own tests regardless.
+
+
+def _entity_table(conn, counts: dict[int, int]) -> None:
+    """A `data` table where entity `cid` owns `counts[cid]` rows, each row distinguishable
+    by a `seq` column so truncation has real ties to break and rows to drop."""
+    conn.execute("CREATE TABLE data (customer_id INTEGER, seq INTEGER, plan TEXT)")
+    rows = [
+        (cid, seq, "premium" if seq % 2 == 0 else "basic")
+        for cid, n in counts.items()
+        for seq in range(n)
+    ]
+    conn.executemany("INSERT INTO data VALUES (?, ?, ?)", rows)
+
+
+def test_cap_truncates_over_limit_entities_and_keeps_the_rest():
+    from datasets.ingest import _cap_entity_contributions
+
+    conn = duckdb.connect(":memory:")
+    counts = {1: 10, 2: 5, 3: 1}  # over, exactly at, under the k = 5 cap
+    _entity_table(conn, counts)
+    _cap_entity_contributions(conn, "data", "customer_id", k=5)
+
+    per_entity = dict(
+        conn.execute("SELECT customer_id, COUNT(*) FROM data GROUP BY customer_id").fetchall()
+    )
+    assert per_entity == {1: 5, 2: 5, 3: 1}  # min(count, k) per entity
+    total = conn.execute("SELECT COUNT(*) FROM data").fetchone()[0]
+    assert total == sum(min(n, 5) for n in counts.values())
+
+
+def test_cap_is_deterministic_across_reingestion():
+    # Re-truncating the same source must yield the identical surviving rows: reloading
+    # gives an attacker no fresh sample of which of a person's rows survive.
+    from datasets.ingest import _cap_entity_contributions
+
+    def capped_rows():
+        conn = duckdb.connect(":memory:")
+        _entity_table(conn, {1: 10, 2: 8})
+        _cap_entity_contributions(conn, "data", "customer_id", k=3)
+        return conn.execute("SELECT * FROM data ORDER BY customer_id, seq").fetchall()
+
+    assert capped_rows() == capped_rows()
+
+
+def test_cap_preserves_schema_and_column_order():
+    # The cap swaps the table via a temp-and-rename; the rebuilt table must keep the same
+    # columns in the same order, so downstream schema/queries are unaffected.
+    from datasets.ingest import _cap_entity_contributions
+
+    conn = duckdb.connect(":memory:")
+    _entity_table(conn, {1: 6})
+    before = conn.execute("DESCRIBE data").fetchall()
+    _cap_entity_contributions(conn, "data", "customer_id", k=2)
+    after = conn.execute("DESCRIBE data").fetchall()
+    assert [(r[0], r[1]) for r in after] == [(r[0], r[1]) for r in before]

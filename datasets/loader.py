@@ -219,19 +219,50 @@ def _parse_policy(d: Mapping) -> DatasetPolicy:
 # --- the linter (fail closed) --------------------------------------------------------
 
 
-def _lint_privacy_unit(pu: PrivacyUnit, errors: list[str]) -> None:
+def _lint_privacy_unit(
+    policy: DatasetPolicy,
+    structural: StructuralSchema | None,
+    errors: list[str],
+    warnings_out: list[str],
+) -> None:
+    pu = policy.privacy_unit
     if pu.kind not in ("row", "entity"):
         errors.append(f"privacy_unit kind must be 'row' or 'entity', got '{pu.kind}'")
         return
-    if pu.kind == "entity":
-        # Structural completeness first (the named misconfiguration), then the v1 scope gate.
-        if pu.entity_column is None:
-            errors.append("entity privacy_unit requires entity_column")
-        if pu.max_contributions is None:
-            errors.append("entity privacy_unit requires max_contributions")
+    if pu.kind != "entity":
+        return
+
+    # An entity unit needs both an entity column and a per-entity row cap. The cap is what
+    # every op's sensitivity is scaled by, so a bad k silently mis-calibrates every release:
+    # require an integer >= 1, rejecting bool explicitly (True == 1 but a bool here is a
+    # malformed policy, not k = 1).
+    if pu.entity_column is None:
+        errors.append("entity privacy_unit requires entity_column")
+    if pu.max_contributions is None:
+        errors.append("entity privacy_unit requires max_contributions")
+    else:
+        k = pu.max_contributions
+        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+            errors.append(
+                f"entity privacy_unit max_contributions must be an integer >= 1, got {k!r}"
+            )
+
+    # The entity column must exist in the source (checked only when the structure is known);
+    # partitioning on a missing column at ingestion would otherwise fail late and opaquely.
+    if pu.entity_column is not None and structural is not None and pu.entity_column not in structural:
         errors.append(
-            "entity privacy_unit contribution bounding is not yet enabled (M5); "
-            "declare privacy_unit kind 'row' for now"
+            f"entity privacy_unit entity_column '{pu.entity_column}' is not present in the source"
+        )
+
+    # A published entity column is filterable, and a filter on a per-entity identifier
+    # narrows toward one entity — single-person-filter-shaped. Warn, do not fail: DP still
+    # bounds what such a query reveals, but the owner should confirm the id is meant to be
+    # queryable rather than just the unit key.
+    if pu.entity_column is not None and any(c.name == pu.entity_column for c in policy.published()):
+        warnings_out.append(
+            f"entity privacy_unit entity_column '{pu.entity_column}' is published and therefore "
+            "filterable; a filter on a per-entity identifier narrows to one entity — confirm it "
+            "should be queryable"
         )
 
 
@@ -332,7 +363,7 @@ def lint_policy(policy: DatasetPolicy, structural_schema: StructuralSchema | Non
     errors: list[str] = []
     warnings_out: list[str] = []
 
-    _lint_privacy_unit(policy.privacy_unit, errors)
+    _lint_privacy_unit(policy, structural_schema, errors, warnings_out)
     _lint_budget(policy.budget, errors)
     for c in policy.published():
         _lint_column(c, policy.limits, structural_schema, errors, warnings_out)

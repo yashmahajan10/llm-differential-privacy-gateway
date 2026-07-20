@@ -100,12 +100,56 @@ def test_entity_without_max_contributions_refuses():
         load_policy(p)
 
 
-def test_entity_not_enabled_in_v1_refuses():
-    # Structurally complete, but v1 fails closed on entity (MCP_DESIGN.md 3.B; M5).
+def test_entity_without_entity_column_refuses():
+    p = _mutate()
+    p["privacy_unit"] = {"kind": "entity", "max_contributions": 5}
+    with pytest.raises(PolicyError, match="entity_column"):
+        load_policy(p)
+
+
+@pytest.mark.parametrize("bad", [0, -1, "5", True])
+def test_entity_bad_max_contributions_refuses(bad):
+    # k scales every op's sensitivity, so a non-integer or < 1 cap must refuse, not coerce.
+    # 0/-1 are out of range; "5" is the wrong type; True is a bool masquerading as k = 1.
+    p = _mutate()
+    p["privacy_unit"] = {
+        "kind": "entity",
+        "entity_column": "customer_id",
+        "max_contributions": bad,
+    }
+    with pytest.raises(PolicyError, match="max_contributions"):
+        load_policy(p)
+
+
+def test_entity_column_absent_from_source_refuses():
+    # When the source structure is known, the entity column must exist in it — otherwise
+    # partitioning on it at ingestion would fail late. STRUCT has no 'customer_id'.
     p = _mutate()
     p["privacy_unit"] = {"kind": "entity", "entity_column": "customer_id", "max_contributions": 5}
-    with pytest.raises(PolicyError, match="not yet enabled|M5"):
-        load_policy(p)
+    policy = load_policy(p)  # no structural schema here, so this passes
+    with pytest.raises(PolicyError, match="entity_column|not present"):
+        lint_policy(policy, STRUCT)
+
+
+def test_complete_entity_policy_loads_and_serves():
+    # A structurally complete entity policy now loads (contribution bounding is enforced at
+    # ingestion and in sensitivity). An unpublished id column draws no warning.
+    p = _mutate()
+    p["privacy_unit"] = {"kind": "entity", "entity_column": "customer_id", "max_contributions": 5}
+    p["columns"]["customer_id"] = {"publish": False}
+    policy = load_policy(p)  # must not raise
+    assert lint_policy(policy, dict(STRUCT, customer_id="INTEGER")) == []
+    assert policy.privacy_unit.contribution_bound() == 5
+
+
+def test_published_entity_column_warns_not_refuses():
+    # Publishing the entity column makes a per-entity identifier filterable — single-person
+    # -filter-shaped. It warns (DP still bounds it) but does not refuse.
+    p = _mutate()
+    p["privacy_unit"] = {"kind": "entity", "entity_column": "region", "max_contributions": 5}
+    policy = load_policy(p)  # 'region' is published; must warn, not raise
+    warnings = lint_policy(policy, STRUCT)
+    assert any("published" in w and "entity_column" in w for w in warnings), warnings
 
 
 # --- warnings do not refuse ----------------------------------------------------------

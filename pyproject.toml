@@ -38,11 +38,13 @@ dev = [
 [project.urls]
 Repository = "https://github.com/yashmahajan10/llm-differential-privacy-gateway"
 
-# Console entry point: `dp-mcp` launches the stdio MCP querying server against a policy
-# (DP_POLICY, else the bundled Adult dataset). This is what Claude Desktop invokes; see
-# the claude_desktop_config example in README.md. The FastAPI/Streamlit front ends are
-# still started via uvicorn/streamlit directly (see SETUP.md).
+# Console entry points: `noisegate` launches the stdio MCP querying server against a
+# policy (DP_POLICY, else the bundled Adult dataset). This is what Claude Desktop
+# invokes; see the claude_desktop_config example in README.md. `dp-mcp` is the original
+# name, kept as an alias. The FastAPI/Streamlit front ends are still started via
+# uvicorn/streamlit directly (see SETUP.md).
 [project.scripts]
+noisegate = "mcp_server.__main__:main"
 dp-mcp = "mcp_server.__main__:main"
 
 [tool.setuptools]

@@ -143,7 +143,7 @@ def create_server(
         audit_log=audit_log,
     )
 
-    mcp = FastMCP("dp-gateway")
+    mcp = FastMCP("noisegate")
 
     # The filter predicate model and column enums are generated from the published policy,
     # so an unpublished column is structurally absent - there is no enum it could enter.

@@ -12,7 +12,7 @@ screencast exists, a GIF exported from it replaces that asset.
   `"DP_POLICY": "datasets/samples/patients.yaml"` and a **fresh** scratch ledger, e.g.
   `"BUDGET_DB_PATH": "/tmp/screencast-budget.db"` — the depletion arc only works from a
   full budget. Delete the scratch file between takes.
-- Restart Claude Desktop; confirm the `dp-gateway` tools are listed.
+- Restart Claude Desktop; confirm the `noisegate` tools are listed.
 - Keep the tool-result panes expanded while recording: `remaining_epsilon` in every
   result is the running budget meter, and the whole point is that it is visible without
   narration.

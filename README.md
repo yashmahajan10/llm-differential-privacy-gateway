@@ -182,8 +182,8 @@ Install the console entry point once (`pip install -e .`), then register it in
 ```json
 {
   "mcpServers": {
-    "dp-gateway": {
-      "command": "/absolute/path/to/llm-dp/venv/bin/dp-mcp",
+    "noisegate": {
+      "command": "/absolute/path/to/llm-dp/venv/bin/noisegate",
       "cwd": "/absolute/path/to/llm-dp",
       "env": { "DP_IDENTITY": "demo" }
     }
@@ -202,12 +202,13 @@ refreshes it.
 structured tools go straight to the trusted pipeline, and the connecting agent is the
 intelligence.
 
-1. `pip install -e .` in a virtualenv — installs the `dp-mcp` entry point.
+1. `pip install -e .` in a virtualenv — installs the `noisegate` entry point
+   (`dp-mcp` is kept as an alias).
 2. Pick a dataset. The 20-row synthetic **patients** demo ships in-repo (nothing to
    fetch); the **census** dataset needs `python scripts/fetch_data.py` once.
 3. Register the server with the JSON block above. For the patients demo, add
    `"DP_POLICY": "datasets/samples/patients.yaml"` to the `env` block.
-4. Restart Claude Desktop and confirm the `dp-gateway` tools appear: `count`, `sum`,
+4. Restart Claude Desktop and confirm the `noisegate` tools appear: `count`, `sum`,
    `average`, `histogram`, `get_budget`.
 
 **A reproducible session: the patients demo.** This replays the gallery's Attack 3

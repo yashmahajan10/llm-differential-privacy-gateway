@@ -82,7 +82,7 @@ def _wrap(text: str, indent: str = "  ") -> list[str]:
 
 def run_session(service: AnalyticsService) -> list[Line]:
     lines: list[Line] = [
-        Line("# dp-gateway over MCP - patients-demo (20 synthetic rows)", DIM, 1300),
+        Line("# noisegate over MCP - patients-demo (20 synthetic rows)", DIM, 1300),
         Line("# every answer is noised; every result shows the budget left", DIM, 1300),
         Line("", duration_ms=200),
     ]
@@ -221,7 +221,7 @@ def render(lines: list[Line], out_path: Path) -> None:
         draw.rectangle([0, 0, width, BAR_H], fill=BAR)
         for j, dot in enumerate(((255, 95, 86), (255, 189, 46), (39, 201, 63))):
             draw.ellipse([12 + j * 20, 9, 22 + j * 20, 19], fill=dot)
-        draw.text((80, 6), "dp-gateway - a real MCP session, unedited", font=bold, fill=DIM)
+        draw.text((80, 6), "noisegate - a real MCP session, unedited", font=bold, fill=DIM)
         visible = lines[max(0, i - VISIBLE_ROWS) : i]
         for row, line in enumerate(visible):
             y = BAR_H + PAD + row * line_h

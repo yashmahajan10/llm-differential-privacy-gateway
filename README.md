@@ -1,23 +1,37 @@
-# DP Analytics Gateway
+# Noisegate — a differential-privacy gateway for untrusted AI agents
 
 [![CI](https://github.com/yashmahajan10/llm-differential-privacy-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/yashmahajan10/llm-differential-privacy-gateway/actions/workflows/ci.yml)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](pyproject.toml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**Ask questions about a sensitive dataset in plain English. Get answers that are mathematically guaranteed not to leak any individual's data — even if the language model is wrong, manipulated, or adversarial.**
+**Give an AI agent query access to sensitive data — with a mathematical guarantee that no individual's record can leak, even if the agent is wrong, manipulated, or outright adversarial.**
 
-A natural-language query interface over a sensitive tabular dataset, where a differential privacy engine sits between every query and its answer. You ask a question in English; an LLM compiles it into a constrained, auditable query; a privacy engine executes it under a tracked privacy budget and returns a *noisy* answer with a stated confidence interval. No individual record can be reconstructed from the answers, regardless of what questions are asked or how cleverly they're phrased.
+![A real MCP session against the gateway: an AI agent's singling-out query is rejected, its differencing attack drowns in calibrated noise, and its privacy budget drains to a refusal](docs/assets/demo.gif)
 
-The interesting part of this project is not that an LLM can write queries. It's that **the privacy guarantee does not depend on the LLM being trustworthy.** The model is a convenience that proposes a query. It enforces nothing. Every privacy property is enforced downstream by components that would behave identically if a human typed the query by hand. This is the same trust-boundary discipline you'd apply to any untrusted input in a production system — applied here to an LLM.
+<sub>An unedited recorded run: an AI agent tries to extract one patient's diagnosis from a 20-row dataset and fails three distinct ways — the direct lookup is rejected at the trust boundary, the two-query workaround drowns in calibrated noise, and the privacy budget runs out and refuses. Reproduce it from [Use it from Claude Desktop](#use-it-from-claude-desktop-mcp), or regenerate this GIF from a fresh run with `python scripts/render_demo_gif.py`.</sub>
 
-![A real MCP session against the gateway: noisy answers with 95% intervals, a singling-out query rejected by the filter guard, a differencing attack drowned by noise, and the budget draining to a refusal](docs/assets/demo.gif)
+## At a glance
 
-<sub>A real session, unedited — real noise, real refusal. An agent tries to recover one patient's diagnosis from a 20-row synthetic dataset: the direct singling-out query is rejected by the filter guard, the two-query differencing attack comes back noise-drowned, and the budget drains 0.25 per answer to a refusal. Reproduce it yourself from [Use it from Claude Desktop](#use-it-from-claude-desktop-mcp), or regenerate this GIF from a fresh run with `python scripts/render_demo_gif.py`.</sub>
+- **Working attacks, not claims.** Three classic privacy attacks — differencing, membership inference, and singling-out by re-identification — are implemented against the system's own engine: shown succeeding with privacy off, defeated with privacy on, and regression-tested in CI so the defense cannot silently rot.
+- **Independently verified math.** The hand-rolled noise mechanism matches [OpenDP](https://opendp.org/), the industry reference implementation, in all 35 noise-scale checks to within 1e-9, and 500,000-sample distribution tests pass with a positive control proving the test can fail.
+- **3× the utility from better accounting.** Hybrid zCDP composition admits 308 queries where naive budget accounting stops at 100 — the same privacy guarantee, three times the questions.
+- **Built for AI agents.** Runs as an MCP server for Claude Desktop. The connecting agent is untrusted by design, and every privacy property is enforced below it.
+- **A small, deterministic trust boundary.** The LLM proposes queries; a boring, fully tested validation layer disposes. Nothing the model outputs can widen its own authority.
+- **Stack:** Python · DuckDB · FastAPI · Streamlit · MCP SDK · Docker · GitHub Actions, with a 250+ test suite in CI.
+
+Five minutes to evaluate: watch the GIF, then skim [the attack gallery](#the-headline-an-attack-gallery). Deep review: [`DESIGN.md`](./DESIGN.md).
+
+---
+
+You ask questions about a sensitive dataset in plain English. An LLM compiles each question into a small, constrained query; a differential-privacy engine executes it under a tracked privacy budget and returns a deliberately *noisy* answer with a stated confidence interval. The name is the design: like [its audio namesake](https://en.wikipedia.org/wiki/Noise_gate), the gateway holds every signal below a set threshold under the noise floor — any one individual's contribution is silenced by construction, while population-scale signals pass through nearly untouched. No individual record can be reconstructed from the answers, regardless of what is asked or how cleverly it's phrased.
+
+The interesting part is not that an LLM can write queries. It's that **the privacy guarantee does not depend on the LLM being trustworthy.** The model is a convenience that proposes a query. It enforces nothing. Every privacy property is enforced downstream by components that would behave identically if a human typed the query by hand — the same trust-boundary discipline you'd apply to any untrusted input in a production system, applied here to an AI agent.
 
 ---
 
 ## The headline: an attack gallery
 
-The fastest way to understand what this project guarantees is to watch it defeat two classic attacks that break naive "query a database" systems.
+Anyone can claim privacy. This repository ships the exploits that would break the claim, runs them against its own engine, and pins the outcomes in CI. The fastest way to understand what the gateway guarantees is to watch it defeat three classic attacks that break naive "query a database" systems.
 
 ### Attack 1 — The differencing attack
 
@@ -29,13 +43,13 @@ Query B: "Total income of all people in department X except Alice." → $7,135,0
 Attacker computes: A − B = $105,000  ← Alice's exact salary, leaked.
 ```
 
-Both queries are "just aggregates." Neither names a single row. Yet together they expose an individual. The gallery (`attacks/differencing.py`) shows this attack **succeeding with privacy disabled** — the target's private value recovered exactly (the salary sketch above is illustrative; on the real UCI Adult data, "Alice" is the unique holder of her group's maximum capital gain) — and then shows the same attack **defeated once DP is on**: the calibrated noise on each answer makes the subtraction useless, and the budget accountant accounts for the information released across *both* queries rather than treating them as independent.
+Both queries are "just aggregates." Neither names a single row. Yet together they expose an individual. The gallery (`attacks/differencing.py`) shows this attack **succeeding with privacy disabled**: the target's private value is recovered exactly. (The salary sketch above is illustrative; on the real UCI Adult data, "Alice" is the unique holder of her group's maximum capital gain.) It then shows the same attack **defeated once DP is on**: the calibrated noise on each answer makes the subtraction useless, and the budget accountant charges for the information released across *both* queries rather than treating them as independent.
 
 ### Attack 2 — Membership inference
 
 A membership-inference attack determines whether a *specific individual* is in the dataset at all — which, for many datasets (a medical study, a list of defaulters), is itself the sensitive fact. An attacker with only query access tries to decide "is this exact person in the data?"
 
-The gallery runs this attack across a sweep of privacy budgets and plots the result:
+The gallery runs this attack across a sweep of privacy budgets (ε — the dial that trades answer accuracy for privacy) and plots the result:
 
 ![Membership-inference success rate vs ε, with a utility curve overlaid](attacks/out/membership_sweep.png)
 
@@ -43,11 +57,19 @@ The gallery runs this attack across a sweep of privacy budgets and plots the res
 
 As ε shrinks (stronger privacy), the attacker's success collapses toward a coin flip, while the utility overlay shows the price paid: the same noise that defeats the one-person attack barely moves a population-scale aggregate. The honest story is told in full — privacy is not free, and the gateway lets you see exactly what you trade for it.
 
-These two experiments, run against the system's own engine, are the core evidence that the guarantee is real and understood — not imported from a library and hoped over.
+### Attack 3 — Singling out by re-identification
+
+Latanya Sweeney showed in 2002 that ZIP code + birth date + sex uniquely identify roughly 87% of Americans. You do not need someone's name to find them in a dataset; a few innocuous attributes will do. The gallery's third attack (`attacks/patients_alice.py`) reproduces that structure on 20 synthetic patients: sex and age alone narrow the cohort to exactly one person — Alice, the only woman over 64.
+
+With privacy off, subtracting two perfectly ordinary demographic histograms recovers Alice's diagnosis exactly. No outlier value is required; being *re-identifiable* is enough, which makes this structurally the strongest attack in the gallery. With privacy on, three independent defenses end it: the filter guard rejects the obvious narrow query outright (spending nothing), calibrated noise drowns the two-query subtraction (signal-to-noise ≈ 0.13 — the recovered "diagnosis" is essentially a random draw), and the budget refuses the averaging escalation long before it could work (~256 repetitions needed; 10 affordable). This is the attack the demo GIF at the top of this page — and the [Claude Desktop walkthrough](#use-it-from-claude-desktop-mcp) — replay live. Outcomes are regression-tested in `tests/test_attack_patients.py`.
+
+These experiments, run against the system's own engine, are the core evidence that the guarantee is real and understood — not imported from a library and hoped over.
 
 ### Cross-checked against OpenDP
 
-The attacks validate the guarantee against *our own* math. To guard against a self-consistent-but-wrong implementation, the mechanism is also cross-checked against [OpenDP](https://opendp.org/) as an independent reference (`attacks/crosscheck_opendp.py`, opendp 0.15.1):
+The attacks validate the guarantee against *our own* math. To guard against a self-consistent-but-wrong implementation, the mechanism is also cross-checked against [OpenDP](https://opendp.org/) as an independent reference (`attacks/crosscheck_opendp.py`, opendp 0.15.1).
+
+**In short: the hand-rolled mechanism agrees with the industry reference to nine decimal places — and a deliberately mis-calibrated version fails the same tests, so the agreement means something.** Precisely:
 
 - **Scale agreement** — for COUNT, clamped SUM over every published numeric column, and a histogram, at five ε values (35 comparisons): our sensitivity `Δf = max(|L|, |U|)` equals OpenDP's clamp-then-sum stability bound **exactly**, and our noise scale `Δf/ε` matches the smallest scale OpenDP certifies as ε-DP to within 1e-9, in every case.
 - **Distribution agreement** — 500,000 noise samples from the production sampler vs. 500,000 from OpenDP's Laplace measurement at the same scale pass a two-sample KS test (D = 0.0014, p = 0.70 at α = 0.001). A positive control proves the test has power: the same sampler deliberately mis-scaled by 5% is rejected at p ≈ 4×10⁻²².
@@ -56,9 +78,13 @@ OpenDP is the reference, never the implementation: it lives in the dev extras on
 
 ### Reproduce it
 
-Both attacks run in-process against the real DP engine — no API key and no server needed, since they build hand-written ASTs rather than going through the LLM compiler:
+The attacks run in-process against the real DP engine — no API key and no server needed, since they build hand-written ASTs rather than going through the LLM compiler:
 
 ```bash
+python -m attacks.patients_alice # Attack 3: re-identify Alice and recover her diagnosis
+                                 #           with DP off; watch guard + noise + budget
+                                 #           defeat the same attack (no data fetch needed)
+
 python scripts/fetch_data.py     # fetch UCI Adult into data/ (gitignored; ~4 MB)
 
 python -m attacks.differencing   # Attack 1: recover Alice exactly with DP off, then watch
@@ -69,11 +95,13 @@ python -m attacks.crosscheck_opendp  # cross-check vs OpenDP (needs the dev
                                      # extras: pip install -e ".[dev]")
 ```
 
-The outcomes are themselves regression-tested in `tests/test_attack_differencing.py` and `tests/test_attack_membership.py`, so a change that quietly weakened the guarantee would fail CI rather than just producing a prettier chart.
+The outcomes are themselves regression-tested in `tests/test_attack_differencing.py`, `tests/test_attack_membership.py`, and `tests/test_attack_patients.py`, so a change that quietly weakened the guarantee would fail CI rather than just producing a prettier chart.
 
 ---
 
 ## How it works
+
+Three stages. Only the first is untrusted — and that asymmetry is the entire design.
 
 ```
   Natural language question
@@ -109,17 +137,25 @@ See [`DESIGN.md`](./DESIGN.md) for the full architecture, the threat model, the 
 
 ## The privacy model, stated honestly
 
-This is **v2: pure-ε Laplace releases under hybrid composition accounting, reported as an (ε, δ) guarantee.** Each individual answer is produced by the same pure-ε Laplace mechanism as before, with the same calibrated noise and the same confidence intervals — so answers are exactly as accurate as they were. What changed is the *accounting* of how the privacy budget adds up across queries. The accountant now tracks two simultaneously valid bounds on your cumulative privacy loss — the pure sum of ε, and a zero-concentrated DP (zCDP) total in which each ε-DP release costs ρ = ε²/2 and ρ adds across queries — and refuses further queries only when **both** are exhausted. Light usage keeps the conservative pure-ε capacity; bulk usage gains zCDP's √k composition, which at small per-query ε answers several times more queries at the same total budget.
+The plain version: every answer is noised, an exact ledger of cumulative disclosure is kept per identity, and the gateway refuses to answer before that ledger can exceed the guarantee it advertises. The rest of this section states the ledger's math precisely — it matters to privacy engineers and can be skimmed by everyone else.
+
+Each answer is produced by the pure-ε Laplace mechanism, with calibrated noise and a stated confidence interval. Cumulative privacy loss across queries is tracked by a **hybrid accountant** that maintains two simultaneously valid bounds — the pure sum of ε, and a zero-concentrated DP (zCDP) total in which each ε-DP release costs ρ = ε²/2 and ρ adds across queries — and refuses further queries only when **both** are exhausted. Light usage keeps the conservative pure-ε capacity; bulk usage gains zCDP's √k composition, which at small per-query ε answers several times more queries at the same total budget.
 
 ![Cumulative privacy spend against number of queries under pure, zCDP, and hybrid accounting](benchmarks/out/composition_spend_vs_queries.png)
 
 At the default ε_q = 0.05 against the same (ε = 5, δ = 10⁻⁶) budget, plain sum-of-ε accounting refuses after 100 queries; the hybrid answers **308** before refusing — the same guarantee, three times the questions. The gain grows as the per-query ε shrinks, and above the break-even it closes gracefully: the hybrid simply falls back to the pure-ε capacity rather than regressing below it. Regenerate this and the break-even and δ-sensitivity views with `python benchmarks/composition_comparison.py`.
 
-The cost is stated just as plainly: the headline guarantee is now **(ε, δ)-differential privacy, which is strictly weaker than pure ε-DP.** With probability at most δ the ε bound is allowed to fail — δ is not extra noise, it is failure mass. It is therefore derived from the dataset rather than hard-coded: δ = min(10⁻⁶, 1/(30·n)), at least 30× below 1/n for any served dataset (the same proportional margin the 2020 US Census production system chose), which for the bundled Adult set (n = 32,561) gives 10⁻⁶. Users whose pure-ε ledger never crosses the budget additionally retain the full pure ε-DP guarantee. `DESIGN.md` sections 3 and 5.4 state the math, the break-even, and the trade in full.
+The cost is stated just as plainly: the headline guarantee is **(ε, δ)-differential privacy, which is strictly weaker than pure ε-DP.** With probability at most δ the ε bound is allowed to fail — δ is not extra noise, it is failure mass. It is therefore derived from the dataset rather than hard-coded: δ = min(10⁻⁶, 1/(30·n)), at least 30× below 1/n for any served dataset (the same proportional margin the 2020 US Census production system chose), which for the bundled Adult set (n = 32,561) gives 10⁻⁶. Users whose pure-ε ledger never crosses the budget additionally retain the full pure ε-DP guarantee. `DESIGN.md` sections 3 and 5.4 state the math, the break-even, and the trade in full.
 
 ---
 
-## Quickstart
+## Quickstart — three ways in
+
+**1. No API key, no setup — run the attacks.** The gallery above executes in-process against the real engine; `python -m attacks.patients_alice` needs nothing fetched at all.
+
+**2. No API key — connect an AI agent.** The gateway runs as an MCP server for Claude Desktop; the walkthrough is [below](#use-it-from-claude-desktop-mcp).
+
+**3. The full natural-language UI** — an API key for the untrusted NL→query compiler is the only extra requirement:
 
 ```bash
 export ANTHROPIC_API_KEY=...   # used only by the untrusted NL→query compiler
@@ -174,7 +210,8 @@ intelligence.
 4. Restart Claude Desktop and confirm the `dp-gateway` tools appear: `count`, `sum`,
    `average`, `histogram`, `get_budget`.
 
-**A reproducible session: the patients demo.** Twenty synthetic patients
+**A reproducible session: the patients demo.** This replays the gallery's Attack 3
+live, with a real agent as the attacker. Twenty synthetic patients
 (`datasets/samples/patients.csv` — no PHI), among them Alice, the only woman over 64.
 The policy publishes `age`, `sex`, and `diagnosis`, with ε 0.25 per query from a total
 budget of 5.0. Ask these questions in order. The exact values differ every run — the
@@ -282,7 +319,7 @@ It **is not** a production privacy product, a substitute for a vetted DP library
 ├── engine/              ← DP engine: mechanism, RNG, sensitivity, budget accountant + store
 ├── validation/          ← the trust boundary: policy checks, guards, and the repair loop
 ├── compiler/            ← the untrusted LLM NL→AST compiler
-├── attacks/             ← the attack gallery: differencing demo + membership ε-sweep
+├── attacks/             ← the attack gallery: differencing, membership ε-sweep, patients singling-out
 ├── service/             ← AnalyticsService + audit log: the transport-agnostic core every surface shares
 ├── mcp_server/          ← the stdio MCP server: tool schemas generated from the dataset policy
 ├── datasets/            ← owner-authored dataset policies, ingestion, and the bundled patients demo

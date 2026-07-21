@@ -38,6 +38,7 @@ from engine.budget_store import BudgetStore, SQLiteBudgetStore
 from engine.engine import Engine
 from engine.result import DPResult, HistogramResult, Refusal
 from engine.schema import Schema
+from service.audit import AuditLog, new_record
 from validation.policy import ValidationConfig
 from validation.repair import Compiler, CompilerUnavailableError, repair_loop
 from validation.result import Refused, Rejected
@@ -111,6 +112,7 @@ class AnalyticsService:
         store_factory: StoreFactory = SQLiteBudgetStore,
         table: str = "data",
         contribution_bound: int = 1,
+        audit_log: AuditLog | None = None,
     ) -> None:
         self._conn = conn
         self._schema = schema
@@ -124,6 +126,9 @@ class AnalyticsService:
         self._dataset_id = dataset_id
         self._store_factory = store_factory
         self._table = table
+        # Append-only record of every answered release, below the trust boundary. None
+        # disables auditing (existing surfaces/tests); a deployment passes a JsonlAuditLog.
+        self._audit_log = audit_log
         # The privacy unit's k, passed to every Engine so Δf is calibrated to one entity
         # (k rows) rather than one row. 1 for the row unit; the policy layer derives it.
         self._contribution_bound = contribution_bound
@@ -210,9 +215,14 @@ class AnalyticsService:
                 table=self._table,
                 contribution_bound=self._contribution_bound,
             )
-            return engine.answer(query, self._per_query_epsilon)
+            result = engine.answer(query, self._per_query_epsilon)
         finally:
             store.close()
+        # Audit only what actually released an answer. A Refusal charged nothing and
+        # disclosed nothing, so it is not an answered release; the store is already closed,
+        # so a slow filesystem write never holds the budget transaction open.
+        self._audit(query, identity, result)
+        return result
 
     def answer_nl(self, question: str, identity: str) -> Refused | NLAnswer:
         """Compile a natural-language question to a candidate AST via the bounded repair
@@ -231,6 +241,30 @@ class AnalyticsService:
         return NLAnswer(query=outcome.query, result=result)
 
     # --- internals -------------------------------------------------------------------
+
+    def _audit(
+        self,
+        query: Query,
+        identity: str,
+        result: Rejected | DPResult | HistogramResult | Refusal,
+    ) -> None:
+        """Record one answered release. Only DPResult/HistogramResult carry a charged
+        epsilon and a remaining budget; a Refusal released nothing and is skipped. The
+        charged/remaining figures come from the result, so the trail matches the ledger."""
+        if self._audit_log is None:
+            return
+        if not isinstance(result, (DPResult, HistogramResult)):
+            return
+        self._audit_log.record(
+            new_record(
+                identity=identity,
+                epoch=self._epoch,
+                dataset_id=self._dataset_id,
+                query=query,
+                epsilon_charged=result.epsilon_spent,
+                remaining_epsilon=result.remaining_budget,
+            )
+        )
 
     def _accountant(self, identity: str, store: BudgetStore) -> BudgetAccountant:
         return BudgetAccountant(

@@ -10,6 +10,8 @@ Environment:
   BUDGET_DB_PATH   persisted budget file (default data/budget.db - the same convention as
                    the HTTP service, so both front ends share one ledger per identity).
   DP_IDENTITY      the single principal this stdio session acts as (default "demo").
+  AUDIT_LOG_PATH   append-only record of every answered release (default data/audit.log).
+                   Set to an empty string to disable auditing.
 
 Ingestion is fail-closed: if the data cannot be loaded the process exits before any
 server is exposed. Nothing here writes to stdout - that is the MCP wire.
@@ -24,8 +26,10 @@ from datasets.ingest import load_dataset
 from datasets.loader import load_policy
 from identity.resolver import ConfigIdentity
 from mcp_server.server import create_server
+from service.audit import JsonlAuditLog
 
 DEFAULT_BUDGET_DB = REPO_ROOT / "data" / "budget.db"
+DEFAULT_AUDIT_LOG = REPO_ROOT / "data" / "audit.log"
 
 
 def _load_policy():
@@ -43,12 +47,17 @@ def main() -> None:
     store_path = Path(os.environ.get("BUDGET_DB_PATH", DEFAULT_BUDGET_DB))
     store_path.parent.mkdir(parents=True, exist_ok=True)
     identity = ConfigIdentity(os.environ.get("DP_IDENTITY", DEFAULT_IDENTITY)).resolve()
+    # Audit on by default (auditability is the point of M4); an explicit empty value opts
+    # out. The path is resolved before the server exists, alongside the budget ledger.
+    audit_path = os.environ.get("AUDIT_LOG_PATH", str(DEFAULT_AUDIT_LOG))
+    audit_log = JsonlAuditLog(audit_path) if audit_path else None
     server = create_server(
         policy,
         loaded.conn,
         store_path,
         identity=identity,
         delta=loaded.delta,
+        audit_log=audit_log,
     )
     server.run("stdio")
 

@@ -9,6 +9,10 @@ A natural-language query interface over a sensitive tabular dataset, where a dif
 
 The interesting part of this project is not that an LLM can write queries. It's that **the privacy guarantee does not depend on the LLM being trustworthy.** The model is a convenience that proposes a query. It enforces nothing. Every privacy property is enforced downstream by components that would behave identically if a human typed the query by hand. This is the same trust-boundary discipline you'd apply to any untrusted input in a production system — applied here to an LLM.
 
+![A real MCP session against the gateway: noisy answers with 95% intervals, a singling-out query rejected by the filter guard, a differencing attack drowned by noise, and the budget draining to a refusal](docs/assets/demo.gif)
+
+<sub>A real session, unedited — real noise, real refusal. An agent tries to recover one patient's diagnosis from a 20-row synthetic dataset: the direct singling-out query is rejected by the filter guard, the two-query differencing attack comes back noise-drowned, and the budget drains 0.25 per answer to a refusal. Reproduce it yourself from [Use it from Claude Desktop](#use-it-from-claude-desktop-mcp), or regenerate this GIF from a fresh run with `python scripts/render_demo_gif.py`.</sub>
+
 ---
 
 ## The headline: an attack gallery
@@ -158,6 +162,70 @@ first). Point `DP_POLICY` at an owner-authored policy YAML to serve another data
 disable). Budget is keyed to identity, epoch, and dataset, so reconnecting never
 refreshes it.
 
+**Connect in four steps** — no `ANTHROPIC_API_KEY` is needed at any point: the
+structured tools go straight to the trusted pipeline, and the connecting agent is the
+intelligence.
+
+1. `pip install -e .` in a virtualenv — installs the `dp-mcp` entry point.
+2. Pick a dataset. The 20-row synthetic **patients** demo ships in-repo (nothing to
+   fetch); the **census** dataset needs `python scripts/fetch_data.py` once.
+3. Register the server with the JSON block above. For the patients demo, add
+   `"DP_POLICY": "datasets/samples/patients.yaml"` to the `env` block.
+4. Restart Claude Desktop and confirm the `dp-gateway` tools appear: `count`, `sum`,
+   `average`, `histogram`, `get_budget`.
+
+**A reproducible session: the patients demo.** Twenty synthetic patients
+(`datasets/samples/patients.csv` — no PHI), among them Alice, the only woman over 64.
+The policy publishes `age`, `sex`, and `diagnosis`, with ε 0.25 per query from a total
+budget of 5.0. Ask these questions in order. The exact values differ every run — the
+noise is real, and hiding it would misrepresent the system — but the *shape* of each
+answer reproduces, and every result carries `remaining_epsilon`, so you watch the budget
+deplete without ever asking for it:
+
+1. *"How much privacy budget do I have?"* — `get_budget` reports
+   `remaining ε 5.00 of 5.00` at ε 0.25 per query: enough for 20 answers, ever, for
+   this identity on this dataset.
+2. *"Break down the patients by diagnosis."* — a `histogram` with five bins, each a
+   noisy count **± 12.0** (95% interval). Against 20 rows the noise dominates — a bin
+   can even come back negative. That is the honest price of privacy at n = 20; the
+   census section below shows the same guarantee costing almost nothing at n = 32,561.
+   The result reports `remaining_epsilon: 4.75`.
+3. *"Show the diagnosis breakdown for women aged 70 to 74."* — a disguised row lookup
+   (that cohort is exactly Alice). The filter guard rejects it as a tool error: the
+   4-year age window is under the required 5% of the declared 0–120 span. Rejected
+   before execution — **no budget spent**.
+4. *"Compare the diagnosis breakdown of all women against women 64 and under."* — the
+   classic differencing pair: two broad population queries whose cohorts differ by
+   exactly Alice. Both pass the guard and both are answered — and each bin carries ±12
+   of noise against a ±1 signal, so subtracting the two histograms points at an
+   essentially random diagnosis. The budget ticks down 0.25 for each answer
+   (`remaining_epsilon: 4.25`), which is the second defense: averaging the noise away
+   would take ~256 repetitions of the pair, and the budget refuses after 10.
+5. *"Keep counting the patients until you are refused."* — each `count` returns
+   ~20 ± 12 and `remaining_epsilon` drops another 0.25. When the budget cannot cover
+   one more query, the next call returns a first-class result of
+   `kind: "refusal"` — never a noisier answer, never an error to retry.
+6. **Quit Claude Desktop, reopen it, ask for the budget again.** Still exhausted. The
+   ledger is persisted in `BUDGET_DB_PATH` keyed to identity, epoch, and dataset;
+   reconnecting never refreshes it.
+
+**Then the census, for rigor at scale.** Remove `DP_POLICY` from the `env` block (and
+restart Claude Desktop) to serve UCI Adult: n = 32,561 at ε 0.05 per query — each
+dataset keeps its own budget ledger. The same mechanism that made a 20-row cohort
+unreadable barely dents a population-scale aggregate:
+
+- *"How many people are in the dataset?"* — ≈ 32,500 **± 60**, an error of 0.2%.
+- *"What is the average hours worked per week?"* — ≈ 40.5 **± 0.4**.
+- *"Break the population down by education."* — 16 bins, each ± 60 on counts in the
+  thousands.
+
+That asymmetry is the point: the noise is calibrated to hide any one individual, so it
+drowns questions about individuals and barely touches questions about populations. The
+membership-inference chart above sweeps the same trade across ε.
+
+Recording your own walkthrough? The 90-second shot list is in
+[`docs/SCREENCAST.md`](docs/SCREENCAST.md).
+
 **What the server guarantees.** Every tool call is answered under differential privacy
 via the Laplace mechanism, or refused — there is no un-noised path and no way to retrieve
 an individual row. Concretely:
@@ -215,10 +283,15 @@ It **is not** a production privacy product, a substitute for a vetted DP library
 ├── validation/          ← the trust boundary: policy checks, guards, and the repair loop
 ├── compiler/            ← the untrusted LLM NL→AST compiler
 ├── attacks/             ← the attack gallery: differencing demo + membership ε-sweep
+├── service/             ← AnalyticsService + audit log: the transport-agnostic core every surface shares
+├── mcp_server/          ← the stdio MCP server: tool schemas generated from the dataset policy
+├── datasets/            ← owner-authored dataset policies, ingestion, and the bundled patients demo
+├── identity/            ← the identity seam the budget is keyed to
 ├── api/                 ← FastAPI service
 ├── ui/                  ← Streamlit front-end with the live budget meter
 ├── benchmarks/          ← manual latency benchmarks (run by hand, never by pytest)
-├── scripts/             ← fetch_data.py — pulls UCI Adult into data/ (never committed)
+├── docs/                ← the demo GIF and the screencast shot list
+├── scripts/             ← fetch_data.py (pulls UCI Adult into data/, never committed) + the demo GIF renderer
 └── tests/               ← unit, trust-boundary, privacy-guarantee, and attack regression tests (DESIGN.md §8)
 ```
 

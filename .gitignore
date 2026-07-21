@@ -32,3 +32,6 @@ Thumbs.db
 # Editors
 .idea/
 .vscode/
+
+# Scratch output from scripts/preview_charts.py (reference renders)
+preview_out/

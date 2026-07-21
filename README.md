@@ -207,7 +207,9 @@ intelligence.
 2. Pick a dataset. The 20-row synthetic **patients** demo ships in-repo (nothing to
    fetch); the **census** dataset needs `python scripts/fetch_data.py` once.
 3. Register the server with the JSON block above. For the patients demo, add
-   `"DP_POLICY": "datasets/samples/patients.yaml"` to the `env` block.
+   `"DP_POLICY": "/absolute/path/to/llm-dp/datasets/samples/patients.yaml"` to the
+   `env` block. Use an absolute path — Claude Desktop does not apply `cwd` when
+   resolving env vars, so a relative path will fail.
 4. Restart Claude Desktop and confirm the `noisegate` tools appear: `count`, `sum`,
    `average`, `histogram`, `get_budget`.
 

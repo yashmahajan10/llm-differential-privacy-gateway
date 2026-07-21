@@ -385,10 +385,15 @@ def load_policy(
     """Load and lint a dataset policy, failing closed. `source` is a parsed mapping or a path
     to a YAML file. Any warnings are emitted via the `warnings` module and also available by
     calling `lint_policy` directly."""
+    import dataclasses
+
+    policy_dir: Path | None = None
     if isinstance(source, Mapping):
         raw = source
     else:
-        text = Path(source).read_text()
+        policy_path = Path(source).resolve()
+        policy_dir = policy_path.parent
+        text = policy_path.read_text()
         try:
             import yaml
         except ModuleNotFoundError as exc:  # pragma: no cover - env-dependent
@@ -398,6 +403,15 @@ def load_policy(
         raw = yaml.safe_load(text)
 
     policy = _parse_policy(raw)
+
+    # Resolve a relative source.path against the YAML file's directory so the policy
+    # works regardless of the process's CWD (e.g. when launched by Claude Desktop).
+    if policy_dir is not None and not Path(policy.source.path).is_absolute():
+        resolved = str(policy_dir / policy.source.path)
+        policy = dataclasses.replace(
+            policy, source=dataclasses.replace(policy.source, path=resolved)
+        )
+
     for w in lint_policy(policy, structural_schema):
         warnings.warn(w, PolicyWarning, stacklevel=2)
     return policy

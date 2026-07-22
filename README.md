@@ -6,7 +6,9 @@
 
 **Give an AI agent query access to sensitive data — with a mathematical guarantee that no individual's record can leak, even if the agent is wrong, manipulated, or outright adversarial.**
 
-![A Claude Desktop chat against the gateway: an AI agent gets honest noise-injected charts, is told the model itself cannot disable the noise, drains a tiny privacy budget until the gate refuses, has a too-narrow census query rejected at the trust boundary, and ends on a clean 16-bar histogram usable at scale](docs/assets/demo.gif)
+<p align="center">
+  <img src="docs/assets/demo.gif" height="600" alt="A Claude Desktop chat against the gateway: an AI agent gets honest noise-injected charts, is told the model itself cannot disable the noise, drains a tiny privacy budget until the gate refuses, has a too-narrow census query rejected at the trust boundary, and ends on a clean 16-bar histogram usable at scale">
+</p>
 
 <sub>A recorded Claude Desktop session against the gateway (replies trimmed for length; the chart cards are the session's own). An AI agent breaks down 20 patients' diagnoses — the ±12 noise swamps the counts, so every bin crosses zero — is reminded the model has no power to turn that noise off, then spends the last of a three-answer budget until the gate returns a **refusal** rather than a quieter answer. Switching to the 32,561-row census, a slice too narrow to be safe is **rejected at the trust boundary**, and a full education breakdown comes back clean and usable at scale. The budget refusal and the narrowing rejection are the live gateway's real enforcement, reproduced by `python scripts/render_demo_gif.py`. Try it yourself from [Use it from Claude Desktop](#use-it-from-claude-desktop-mcp).</sub>
 

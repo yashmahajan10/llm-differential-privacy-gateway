@@ -17,6 +17,7 @@ class Rule(Enum):
 
     AGGREGATE_ONLY = "aggregate_only"
     COLUMN_ALLOWLIST = "column_allowlist"
+    OPERATION_NOT_ALLOWED = "operation_not_allowed"
     DECLARED_RANGE = "declared_range"
     GROUP_CARDINALITY = "group_cardinality"
     FILTER_NARROWING = "filter_narrowing"

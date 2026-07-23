@@ -128,13 +128,21 @@ class Engine:
         c = true_count(self._conn, query.filters, self._schema, self._table)
         noisy_s = self._mechanism.add_noise(s, delta_sum, eps_sum)
         noisy_c = self._mechanism.add_noise(c, k, eps_count)
-        avg = noisy_s / noisy_c
+        # Floor the denominator at 1.0 — the smallest meaningful count. On a tiny group the
+        # count noise can drive noisy_c to zero (a ZeroDivisionError) or negative (silently
+        # flipping the mean's sign into a plausible-looking value). Flooring makes that
+        # failure loud instead: the ratio degrades to a large, out-of-range number with a
+        # wide margin that the reliability check flags, rather than crashing or lying. This
+        # is post-processing of the already-noised, already-charged sum and count, so by
+        # DP's post-processing immunity it changes nothing about the privacy guarantee.
+        safe_c = max(noisy_c, 1.0)
+        avg = noisy_s / safe_c
 
         # Interval: propagate the SUM's Laplace interval through the division by the
         # count. The count's own noise is negligible for groups large enough to be
         # answerable, so this stays calibrated and consistent with the SUM/COUNT
         # intervals; it is not meant for tiny groups, where the ratio is unstable.
-        margin = confidence_margin(scale(delta_sum, eps_sum), CONFIDENCE) / abs(noisy_c)
+        margin = confidence_margin(scale(delta_sum, eps_sum), CONFIDENCE) / safe_c
 
         return DPResult(
             value=avg,

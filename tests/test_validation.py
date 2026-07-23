@@ -24,6 +24,28 @@ def _validator(config: ValidationConfig | None = None) -> Validator:
     return Validator(SCHEMA, config or ValidationConfig())
 
 
+# A schema where the owner restricts operations per column: `spend` carries a declared
+# range (so it clamps fine) but is published for filtering/counting only, and `city` is a
+# categorical the owner does not want broken down. The declared `ops` is the authority.
+OPS_SCHEMA = Schema(
+    columns={
+        "spend": ColumnSpec(
+            "spend", "numeric", value_range=(0.0, 1000.0), ops=("count", "filter")
+        ),
+        "salary": ColumnSpec(
+            "salary", "numeric", value_range=(0.0, 500.0), ops=("count", "sum", "avg", "filter")
+        ),
+        "city": ColumnSpec(
+            "city", "categorical", categories=("A", "B"), ops=("count", "filter")
+        ),
+    }
+)
+
+
+def _ops_validator() -> Validator:
+    return Validator(OPS_SCHEMA, ValidationConfig())
+
+
 # --- accept paths ------------------------------------------------------------------
 
 
@@ -45,6 +67,38 @@ def test_accepts_histogram_on_categorical() -> None:
 def test_accepts_equality_on_categorical_and_range_on_numeric() -> None:
     q = CountQuery(filters=(Filter("sex", "==", "Male"), Filter("age", ">", 50)))
     assert isinstance(_validator().validate(q), Accepted)
+
+
+# --- per-column operation allowlist (owner authority over the LLM) -----------------
+
+
+def test_rejects_sum_on_op_restricted_column() -> None:
+    # `spend` has a range (clamping would work), but the owner withheld `sum`. An
+    # adversarial compiler emitting SUM(spend) must be refused by the trust boundary,
+    # not merely un-advertised by schema generation.
+    r = _ops_validator().validate(SumQuery(column="spend"))
+    assert isinstance(r, Rejected) and r.rule is Rule.OPERATION_NOT_ALLOWED
+
+
+def test_rejects_avg_on_op_restricted_column() -> None:
+    r = _ops_validator().validate(AvgQuery(column="spend"))
+    assert isinstance(r, Rejected) and r.rule is Rule.OPERATION_NOT_ALLOWED
+
+
+def test_rejects_histogram_on_op_restricted_column() -> None:
+    r = _ops_validator().validate(HistogramQuery(group_by="city"))
+    assert isinstance(r, Rejected) and r.rule is Rule.OPERATION_NOT_ALLOWED
+
+
+def test_allows_operations_the_owner_permitted() -> None:
+    assert isinstance(_ops_validator().validate(SumQuery(column="salary")), Accepted)
+    assert isinstance(_ops_validator().validate(AvgQuery(column="salary")), Accepted)
+    assert isinstance(_ops_validator().validate(CountQuery()), Accepted)
+
+
+def test_unrestricted_ops_none_still_allows_everything() -> None:
+    # ops=None on the module SCHEMA means no per-column restriction: unchanged behavior.
+    assert isinstance(_validator().validate(SumQuery(column="age")), Accepted)
 
 
 # --- rejections --------------------------------------------------------------------

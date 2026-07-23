@@ -1,4 +1,4 @@
-"""Randomness sources for the Laplace mechanism — the §5.5 correctness landmine.
+"""Randomness sources for the Laplace mechanism — the section 5.5 correctness landmine.
 
 The security of the mechanism rests entirely on the noise being *unpredictable*. The
 running path MUST draw from a cryptographically appropriate, unseeded source. A seeded

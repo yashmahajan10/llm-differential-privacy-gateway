@@ -1,4 +1,4 @@
-"""Differencing attack demo (DESIGN.md §6.1).
+"""Differencing attack demo (DESIGN.md section 6.1).
 
 WHAT THIS PROVES
 ----------------
@@ -18,7 +18,7 @@ HOW IT MAPS TO THE THREAT MODEL
 With DP off, the true answers come from raw SQL the trusted script runs against *its own*
 private copy of the data, entirely outside the gateway (no engine flag, no un-noised
 engine path — that would be a standing trust-boundary violation existing only to power a
-demo). It models a §3 attacker who holds the data and asks whether the *gateway* leaks
+demo). It models a section 3 attacker who holds the data and asks whether the *gateway* leaks
 Alice.
 
 With DP on, the identical Alice-isolating query pair goes through the real
@@ -30,7 +30,7 @@ showcase the *heuristic* and collapse the "why both noise and budget are necessa
 By sending both queries through the engine with the same pair, the only variable is
 noise-on vs noise-off, and we show the guarantee holds *even when the heuristic is
 bypassed*. The guard independently blocking this pair is a separate story owned by the
-trust-boundary tests (§8); we cross-reference it, we do not re-demo it.
+trust-boundary tests (section 8); we cross-reference it, we do not re-demo it.
 
 The ASTs here are built by hand — no LLM, no compiler. That is itself part of the point:
 the privacy guarantee does not depend on how the query was proposed.
@@ -288,7 +288,7 @@ def build_engine(
     """A real engine over the same data: real accountant on an EPHEMERAL in-memory budget
     store (never the deployment's data/budget.db).
 
-    ``mechanism`` is the §5.5 test-only seam and defaults to None: the demo and every
+    ``mechanism`` is the section 5.5 test-only seam and defaults to None: the demo and every
     running path leave it None, getting the real *unseeded* Laplace mechanism. Only the
     regression test passes a seeded mechanism, to make its distributional assertions
     deterministic. The seam is unreachable from the demo (main() never sets it), exactly

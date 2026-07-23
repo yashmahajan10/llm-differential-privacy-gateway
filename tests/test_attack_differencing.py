@@ -77,14 +77,14 @@ def test_dp_on_typical_error_is_on_the_order_of_the_laplace_scale(census_conn, t
     )
     assert stats.median_abs_error > b
 
-    # Supporting distributional checks (DESIGN.md §6.1 assertion 3):
+    # Supporting distributional checks (DESIGN.md section 6.1 assertion 3):
     assert stats.empirical_std == pytest.approx(stats.theory_std, rel=0.10)
     assert stats.snr_ratio >= 5.0  # noise std is many times the whole value range
     assert stats.recovery_probability <= 0.05  # DP off recovered with probability 1.0
 
 
 def test_both_releases_are_charged(census_conn, target) -> None:
-    # DESIGN §6.1 assertion 4: over a real accountant on an in-memory store, answering
+    # DESIGN section 6.1 assertion 4: over a real accountant on an in-memory store, answering
     # A then B pays for both and the budget drops by exactly 2·ε.
     engine = build_engine(census_conn)
     ra = engine.answer(target.query_a(), PER_QUERY_EPSILON)
@@ -94,7 +94,7 @@ def test_both_releases_are_charged(census_conn, target) -> None:
 
 
 def test_budget_caps_the_averaging_escalation(census_conn, target) -> None:
-    # DESIGN §6.1 assertion 5: repeating the pair to average the noise away exhausts the
+    # DESIGN section 6.1 assertion 5: repeating the pair to average the noise away exhausts the
     # budget. floor(total/ε) releases are paid, then a Refusal — bounding how far the
     # attacker can drive the noise down. 5.0/0.25 = 20 releases = 10 pairs.
     story = budget_story(census_conn, target)
@@ -104,7 +104,7 @@ def test_budget_caps_the_averaging_escalation(census_conn, target) -> None:
 
 
 def test_running_path_is_unseeded(census_conn) -> None:
-    # DESIGN §6.1 assertion 6: the engine the demo builds (no mechanism argument) holds the
+    # DESIGN section 6.1 assertion 6: the engine the demo builds (no mechanism argument) holds the
     # production unseeded source, never the test seam. Mirrors tests/test_engine.py.
     engine = build_engine(census_conn)
     assert isinstance(engine._mechanism.source, SecretsSource)

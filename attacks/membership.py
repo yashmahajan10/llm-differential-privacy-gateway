@@ -1,4 +1,4 @@
-"""Membership-inference sweep — the headline experiment (DESIGN.md §6.2).
+"""Membership-inference sweep — the headline experiment (DESIGN.md section 6.2).
 
 WHAT THIS PROVES
 ----------------
@@ -38,7 +38,7 @@ MECHANISM-LEVEL, BELOW THE GUARD (a deliberate choice)
 ------------------------------------------------------
 The validation layer's filter-narrowing guard would reject this exact query in
 production, because it resolves to a single contributing individual. We run *below* the
-guard, at the mechanism level, on purpose: §6.2's claim is that the **Laplace math alone**
+guard, at the mechanism level, on purpose: section 6.2's claim is that the **Laplace math alone**
 carries the guarantee, and the guard is defense-in-depth layered on top of DP, never a
 substitute for it. The COUNT still travels through the real ``Engine.answer`` — real
 accountant, real ``LaplaceMechanism`` — so what the chart measures is the system's own
@@ -46,14 +46,14 @@ noise, not a re-derivation of it. (A policy-compliant variant that sizes the tar
 group to exactly ``k`` people has identical separation Δ = 1 and therefore an identical
 curve; the guard changes UX, not the guarantee.)
 
-RANDOMNESS (the §5.5 seam)
+RANDOMNESS (the section 5.5 seam)
 --------------------------
 The sweep drives the mechanism through the seedable test seam so the published figure and
-the regression test are deterministic; §5.5 permits seeding for tests/experiments. This
+the regression test are deterministic; section 5.5 permits seeding for tests/experiments. This
 never touches the unseeded running/API path — ``build_engine`` defaults to the production
 unseeded source, and ``test_running_path_is_unseeded`` asserts the seam does not leak.
 
-BUDGET (§4 of the design note): a fresh in-process accountant per trial
+BUDGET (section 4 of the design note): a fresh in-process accountant per trial
 ----------------------------------------------------------------------
 The object under test is a *single* ε-release's leakage; estimating its distribution
 needs many i.i.d. releases at the *same* fixed ε. A shared accountant would (correctly)
@@ -87,13 +87,13 @@ from engine.rng import SeededSource
 # this tuple: you cannot sample Lap(0), so its success rate is computed exactly, not drawn.
 EPSILONS: tuple[float, ...] = (8.0, 4.0, 2.0, 1.0, 0.5)
 
-# Trials per ε (agreed, design note §2). p̂ is a binomial proportion with worst-case SE
+# Trials per ε (agreed, design note section 2). p̂ is a binomial proportion with worst-case SE
 # ½/√T = 0.005 at p = 0.5 (the hard small-ε end), so the 95% half-width there is ±0.01 and
 # tighter everywhere else. In-process and seeded, so the whole sweep is a deterministic
 # ~30 s. See the regression test for the CI-runtime-vs-statistical-power tradeoff.
 TRIALS = 10_000
 
-# The §5.5 experiment seam seeds. One noise stream for all releases (deterministic figure);
+# The section 5.5 experiment seam seeds. One noise stream for all releases (deterministic figure);
 # a separate stream chooses the world per trial so noise and world choice never correlate.
 NOISE_SEED = 20260711
 WORLD_SEED = 611
@@ -262,7 +262,7 @@ def build_engine(
 ) -> Engine:
     """An engine over ``table`` with a caller-supplied accountant.
 
-    ``mechanism`` is the §5.5 test-only seam and defaults to None → the production
+    ``mechanism`` is the section 5.5 test-only seam and defaults to None → the production
     *unseeded* Laplace mechanism, exactly as the API path builds it. The sweep passes a
     seeded mechanism so the published figure and the regression test are reproducible; the
     seam is never wired into the running path (test_running_path_is_unseeded guards this).

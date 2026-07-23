@@ -34,6 +34,7 @@ class Validator:
         for rule in (
             self._aggregate_only,
             self._column_allowlist,
+            self._operation_allowed,
             self._declared_range,
             self._group_cardinality,
             self._filter_narrowing,
@@ -58,6 +59,29 @@ class Validator:
         for col in _referenced_columns(query):
             if self._schema.get(col) is None:
                 return Rejected(Rule.COLUMN_ALLOWLIST, f"column {col!r} is not published")
+        return None
+
+    def _operation_allowed(self, query: Query) -> Rejected | None:
+        # The owner's per-column op allowlist is authority, not a hint: an operation the
+        # owner withheld is refused here even when the column otherwise qualifies (has a
+        # range, is categorical), so schema generation only *steers* the LLM while the
+        # guarantee holds against an AST that ignores the steering. ops=None means
+        # unrestricted; COUNT targets no single column and is governed by the allowlist.
+        match query:
+            case SumQuery(column=col):
+                op = "sum"
+            case AvgQuery(column=col):
+                op = "avg"
+            case HistogramQuery(group_by=col):
+                op = "histogram"
+            case _:  # CountQuery
+                return None
+        spec = self._schema.get(col)
+        if spec is not None and spec.ops is not None and op not in spec.ops:
+            return Rejected(
+                Rule.OPERATION_NOT_ALLOWED,
+                f"operation {op!r} is not permitted on column {col!r} by the dataset policy",
+            )
         return None
 
     def _declared_range(self, query: Query) -> Rejected | None:

@@ -1,6 +1,6 @@
-"""§8 budget-decrement-and-refusal test and anti-reset test.
+"""section 8 budget-decrement-and-refusal test and anti-reset test.
 
-These encode the two budget guarantees from DESIGN.md §5.4:
+These encode the two budget guarantees from DESIGN.md section 5.4:
 
   - epsilon is charged per query and the total spent is the SUM under v1 sequential
     composition; an exhausted budget REFUSES (denies) rather than letting a degraded

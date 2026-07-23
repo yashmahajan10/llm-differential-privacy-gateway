@@ -16,12 +16,16 @@ import streamlit as st
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 IDENTITY = os.environ.get("DP_IDENTITY", "demo")
 
-st.set_page_config(page_title="DP Analytics Gateway", page_icon="🔒")
-st.title("🔒 DP Analytics Gateway")
+st.set_page_config(page_title="Noisegate", page_icon="🔒")
+st.title("🔒 Noisegate")
 st.caption(
     "Ask a question about the UCI Adult census dataset. An LLM proposes a query, "
     "a trusted validator checks it, and a differential-privacy engine answers it "
     "with calibrated noise — charged against a persistent privacy budget."
+)
+st.caption(
+    "Local single-tenant demo. Identity comes from a spoofable header here; a real "
+    "deployment binds it to a verified credential (see the README)."
 )
 
 

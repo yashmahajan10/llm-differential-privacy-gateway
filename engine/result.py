@@ -1,6 +1,6 @@
 """What the engine hands back: a differentially private answer, or a refusal.
 
-The answer carries its own confidence interval (§5.3) and the remaining budget, so the
+The answer carries its own confidence interval (section 5.3) and the remaining budget, so the
 caller never sees a bare number that looks exact. A refusal is a first-class outcome,
 not an error — an exhausted budget produces one of these, never a noisier answer.
 """

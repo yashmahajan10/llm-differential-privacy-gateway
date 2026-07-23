@@ -1,4 +1,4 @@
-"""Laplace mechanism tests: the §5.5 RNG-seam guarantees and the §8 noise-scale test.
+"""Laplace mechanism tests: the section 5.5 RNG-seam guarantees and the section 8 noise-scale test.
 
 Two distinct things are checked here:
 
@@ -21,7 +21,7 @@ def test_scale_is_sensitivity_over_epsilon() -> None:
     assert scale(1.0, 2.0) == 0.5
 
 
-# --- §5.5: the running path must not use the seeded seam ----------------------------
+# --- section 5.5: the running path must not use the seeded seam ----------------------------
 
 
 def test_running_path_uses_unseeded_source() -> None:
@@ -54,7 +54,7 @@ def test_seeded_seam_is_reproducible_and_seed_dependent() -> None:
     assert draws1 != draws3
 
 
-# --- §8: noise-scale test (seeded in-test) -----------------------------------------
+# --- section 8: noise-scale test (seeded in-test) -----------------------------------------
 
 
 def test_empirical_noise_matches_laplace_scale() -> None:

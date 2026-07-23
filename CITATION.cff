@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software or its ideas, please cite it as below."
+title: "Noisegate: a differential-privacy gateway for untrusted AI agents"
+abstract: >-
+  A differential-privacy analytics gateway that lets an untrusted LLM agent query
+  sensitive data with a formal guarantee that no individual's record can leak, even if the
+  agent is adversarial. Enforcement (allowlisting, clamping, Laplace noise, and a persisted
+  privacy budget) lives in trusted code below the model, and the guarantee is validated by
+  a runnable attack gallery.
+type: software
+authors:
+  - family-names: Mahajan
+    given-names: Yash
+    email: mahajan.yash179@gmail.com
+repository-code: "https://github.com/yashmahajan10/llm-differential-privacy-gateway"
+license: Apache-2.0
+version: "1.0.0"
+date-released: "2026-07-23"
+keywords:
+  - differential privacy
+  - model context protocol
+  - large language models
+  - privacy engineering
+  - laplace mechanism
+  - trust boundary

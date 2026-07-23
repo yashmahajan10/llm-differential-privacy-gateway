@@ -337,7 +337,7 @@ It **is not** a production privacy product, a substitute for a vetted DP library
 ├── api/                 ← FastAPI service
 ├── ui/                  ← Streamlit front-end with the live budget meter
 ├── benchmarks/          ← manual latency benchmarks (run by hand, never by pytest)
-├── docs/                ← the demo GIF and the screencast shot list
+├── docs/                ← the demo GIF and the session chart assets
 ├── scripts/             ← fetch_data.py (pulls UCI Adult into data/, never committed) + the demo GIF renderer
 └── tests/               ← unit, trust-boundary, privacy-guarantee, and attack regression tests (DESIGN.md section 8)
 ```

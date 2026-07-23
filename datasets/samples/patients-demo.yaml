@@ -1,4 +1,4 @@
-# Demo-recording policy for the screencast (see docs/SCREENCAST.md).
+# Demo-recording policy for the README hero GIF (scripts/render_demo_gif.py).
 # Identical to patients.yaml except for a deliberately tight budget: total_epsilon 0.75
 # at 0.25/query is exactly 3 answers. Three is chosen on purpose: the dataset has only three
 # broad, whole-group aggregates (diagnosis, sex, average age), and the model refuses to spend

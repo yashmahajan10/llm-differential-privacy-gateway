@@ -106,7 +106,7 @@ def test_headerless_csv_names_and_trims(tmp_path):
     assert loaded.row_count == 3
 
 
-# --- re-lint against the loaded structure: fail closed (section 3.C step 2) ------------
+# --- re-lint against the loaded structure: fail closed ---------------------------------
 
 
 def test_missing_published_column_refused_at_load(tmp_path):

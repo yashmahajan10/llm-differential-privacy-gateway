@@ -41,10 +41,10 @@ from attacks.membership import (
     _fresh_accountant,
 )
 
-# Success tolerance: 3× the 0.005 worst-case Monte-Carlo SE at p = 0.5 (design note section 6).
+# Success tolerance: 3× the 0.005 worst-case Monte-Carlo SE at p = 0.5.
 TAU = 0.015
 # Utility tolerance (relative): mean |noise| has SE ≈ b/√T = 1% of b at T = 10,000, so 4%
-# is ~4·SE and covers the ≤2.1% deviations observed while staying near the note's 2–3%.
+# is ~4·SE and covers the ≤2.1% deviations observed with margin to spare.
 TAU_UTIL = 0.04
 
 

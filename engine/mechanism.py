@@ -1,4 +1,4 @@
-"""The Laplace mechanism (§5.2).
+"""The Laplace mechanism (section 5.2).
 
 For a query with sensitivity Δf answered at privacy parameter ε, the mechanism returns
 the true answer plus noise drawn from Laplace(0, b) with scale b = Δf / ε. Larger
@@ -42,7 +42,7 @@ def confidence_margin(b: float, confidence: float = 0.95) -> float:
     For Laplace(0, b), P(|X| <= m) = 1 - exp(-m / b). Setting that equal to the desired
     confidence and solving gives m = -b · ln(1 - confidence); for 95% this is ~2.996 b.
     The answer ± m is then a calibrated interval that contains the true value with the
-    stated probability — the honesty feature of §5.3.
+    stated probability — the honesty feature of section 5.3.
     """
     if not 0.0 < confidence < 1.0:
         raise ValueError(f"confidence must be in (0, 1), got {confidence}")
@@ -52,7 +52,7 @@ def confidence_margin(b: float, confidence: float = 0.95) -> float:
 class LaplaceMechanism:
     """Adds calibrated Laplace noise to a true answer.
 
-    The `source` parameter is the §5.5 test-only seam. The running path constructs the
+    The `source` parameter is the section 5.5 test-only seam. The running path constructs the
     mechanism with NO argument, getting the unseeded SecretsSource; only tests pass a
     SeededSource. The seam exists so the distribution can be asserted — it is never
     wired into the running path.

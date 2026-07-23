@@ -4,11 +4,11 @@ These pin the empirical success-vs-ε curve to theory from *both* sides — it m
 the analytic Laplace line (optimal attacker + calibrated noise) and below the worst-case
 ceiling (the guarantee holds) — and check that DP actually does something (DP-off recovers
 membership perfectly) and that the noise scale is right (utility calibration). Together
-they are the executable form of DESIGN.md §6.2's claim.
+they are the executable form of DESIGN.md section 6.2's claim.
 
 DETERMINISM AND THE CI RUNTIME / STATISTICAL POWER TRADEOFF
 ----------------------------------------------------------
-The sweep runs through the §5.5 seeded seam, so the numbers are fixed, not sampled: the
+The sweep runs through the section 5.5 seeded seam, so the numbers are fixed, not sampled: the
 assertions below are exact given the seed and cannot flake. Trial count still matters,
 because it sets how tightly the *seed-independent* expected curve is estimated — the
 tolerances are sized to the sampling error, so a representative seed (not a lucky one)
@@ -41,7 +41,7 @@ from attacks.membership import (
     _fresh_accountant,
 )
 
-# Success tolerance: 3× the 0.005 worst-case Monte-Carlo SE at p = 0.5 (design note §6).
+# Success tolerance: 3× the 0.005 worst-case Monte-Carlo SE at p = 0.5 (design note section 6).
 TAU = 0.015
 # Utility tolerance (relative): mean |noise| has SE ≈ b/√T = 1% of b at T = 10,000, so 4%
 # is ~4·SE and covers the ≤2.1% deviations observed while staying near the note's 2–3%.

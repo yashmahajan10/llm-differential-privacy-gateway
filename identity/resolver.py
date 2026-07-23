@@ -8,10 +8,11 @@ guarantee, restated for every transport). A resolver reads whatever the transpor
 authenticated and returns a stable principal string; the surface above it never learns
 which transport authenticated the caller.
 
-For v1/demo (FastAPI, stdio) the identity is either a fixed configured principal or an
-X-Identity header defaulting to that principal - honest, spoofable placeholders. The
-OAuth-subject resolver that closes the header-spoofing hole lands with the remote
-transport (M6); it reads a verified token's 'sub' claim behind this same contract.
+For the demo transports (FastAPI, stdio) the identity is either a fixed configured
+principal or an X-Identity header defaulting to that principal - honest, spoofable
+placeholders. The OAuth-subject resolver that closes the header-spoofing hole is
+documented future work for a remote/multi-tenant transport; it reads a verified token's
+'sub' claim behind this same contract.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ class HeaderIdentity:
     principal when the header is absent. This makes the existing FastAPI demo behavior
     explicit: a caller may name an identity for multi-identity testing, but the header is
     trivially spoofable, so this is a demo/dev convenience, not an authentication
-    boundary. The OAuth-subject resolver replaces it for real deployments (M6)."""
+    boundary. The OAuth-subject resolver replaces it for real deployments (future work)."""
 
     def __init__(self, default: str, header: str = "x-identity") -> None:
         self._default = default

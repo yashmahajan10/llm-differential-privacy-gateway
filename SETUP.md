@@ -1,6 +1,6 @@
 # Setup
 
-Developer setup for the DP Analytics Gateway. Requires **Python 3.13**.
+Developer setup for Noisegate (the differential-privacy analytics gateway). Requires **Python 3.13**.
 
 ## 1. Create and activate a virtual environment
 

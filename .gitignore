@@ -20,6 +20,12 @@ data/
 # Local working material for the build-out — not part of the public repo
 docs/notes/
 IMPLEMENTATION_PLAN.md
+MCP_DESIGN.md
+MCP_DESIGN_REVIEW.md
+MCP_PROMPTS.md
+
+# Local Claude Code settings (personal, not shared)
+.claude/settings.local.json
 
 # Secrets / env
 .env

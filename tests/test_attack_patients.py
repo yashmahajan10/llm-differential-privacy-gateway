@@ -89,7 +89,7 @@ def test_dp_on_does_not_reliably_recover(patients_conn, target) -> None:
 def test_guard_refuses_obvious_singling_out(target) -> None:
     # The obvious direct singling-out query — HISTOGRAM WHERE sex="F" AND age between
     # 70 and 74 — is rejected by the structural filter guard before any data is read.
-    # Window = 74 - 70 = 4; span = 120; fraction = 3.3% < 5% minimum. DESIGN.md §4.
+    # Window = 74 - 70 = 4; span = 120; fraction = 3.3% < 5% minimum. DESIGN.md section 4.
     narrow_query = HistogramQuery(
         group_by="diagnosis",
         filters=(

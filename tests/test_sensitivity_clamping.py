@@ -1,7 +1,7 @@
-"""§8 sensitivity / clamping test — the test that catches the most dangerous silent
+"""section 8 sensitivity / clamping test — the test that catches the most dangerous silent
 bug in the system: a miscalibrated noise scale from an unbounded contribution.
 
-Two claims are asserted here, both from DESIGN.md §5.1:
+Two claims are asserted here, both from DESIGN.md section 5.1:
 
 1. A SUM clamps every contributing value into its declared [min, max] range *before*
    summation. Out-of-range values must not reach the aggregate un-clamped, because the

@@ -1,4 +1,4 @@
-# CI for the DP Analytics Gateway.
+# CI for Noisegate (the differential-privacy analytics gateway).
 #
 # The wiring that matters here is the privacy-test wiring:
 #

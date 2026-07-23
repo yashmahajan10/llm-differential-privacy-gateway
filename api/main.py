@@ -6,11 +6,12 @@ budget store enforces anti-reset. The pipeline itself lives in AnalyticsService
 (transport-agnostic); this module adds nothing but transport - routing, status codes,
 and JSON shaping - and never constructs SQL or touches epsilon.
 
-Identity comes from an IdentityResolver (defaulting to the X-Identity header with the
-single-tenant demo identity). That is an honest simplification for a demo: real
-deployments bind identity to authenticated credentials (OAuth subject, M6). Budget is
-keyed to (identity, epoch, dataset_id) in the persistent store either way, so
-reconnecting or restarting never refreshes it.
+This is a local, single-tenant demo transport. Identity comes from an IdentityResolver
+(defaulting to the X-Identity header with the single-tenant demo identity). That header
+is trivially spoofable and is an honest placeholder, not an authentication boundary: a
+real deployment binds identity to a verified credential (an OAuth subject) — documented
+future work. Budget is keyed to (identity, epoch, dataset_id) in the persistent store
+either way, so for a fixed identity reconnecting or restarting never refreshes it.
 """
 
 from __future__ import annotations
@@ -100,7 +101,7 @@ def create_app(
             if conn is None:
                 active_conn.close()
 
-    app = FastAPI(title="DP Analytics Gateway", lifespan=lifespan)
+    app = FastAPI(title="Noisegate (local demo)", lifespan=lifespan)
 
     @app.get("/health")
     def health() -> dict:

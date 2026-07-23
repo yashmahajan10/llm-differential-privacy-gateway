@@ -1,6 +1,6 @@
 # CLAUDE.md — Standing instructions for this repository
 
-This file is the persistent contract for the DP Analytics Gateway. Read it at the start of every session. `DESIGN.md` is the detailed specification; this file is the short list of things that must hold no matter what we are working on.
+This file is the persistent contract for Noisegate (the differential-privacy analytics gateway). Read it at the start of every session. `DESIGN.md` is the detailed specification; this file is the short list of things that must hold no matter what we are working on.
 
 ## The one principle everything follows from
 

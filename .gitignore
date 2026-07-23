@@ -24,8 +24,9 @@ MCP_DESIGN.md
 MCP_DESIGN_REVIEW.md
 MCP_PROMPTS.md
 
-# Local Claude Code settings (personal, not shared)
+# Local Claude Code settings and standing instructions (personal, not shared)
 .claude/settings.local.json
+CLAUDE.md
 
 # Secrets / env
 .env

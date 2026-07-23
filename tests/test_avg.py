@@ -76,3 +76,53 @@ def test_avg_ci_coverage_is_about_95_percent(tmp_path, census_conn) -> None:
 
     coverage = hits / trials
     assert 0.93 <= coverage <= 0.97, f"coverage {coverage} off 0.95"
+
+
+class _FixedNoise:
+    """Test double forcing the noisy sum and noisy count to chosen values, so the
+    small-group denominator guard is exercised deterministically. _avg draws the sum
+    first, then the count."""
+
+    def __init__(self, noisy_sum: float, noisy_count: float) -> None:
+        self._values = [noisy_sum, noisy_count]
+        self._i = 0
+
+    def add_noise(self, value: float, sensitivity: float, epsilon: float) -> float:
+        v = self._values[self._i]
+        self._i += 1
+        return v
+
+
+def _tiny_conn():
+    import duckdb
+
+    conn = duckdb.connect()
+    conn.execute("CREATE TABLE data AS SELECT * FROM (VALUES (20),(40)) AS t(age)")
+    return conn
+
+
+def test_avg_zero_noisy_count_does_not_crash(tmp_path) -> None:
+    # Noise drives the count to exactly 0.0: the raw ratio would raise ZeroDivisionError.
+    # The denominator floor (1.0) must yield a finite result instead.
+    import math
+
+    store = SQLiteBudgetStore(tmp_path / "b.db")
+    acct = BudgetAccountant(store=store, identity="a", epoch="e", total_epsilon=10.0)
+    eng = Engine(_tiny_conn(), SCHEMA, acct, mechanism=_FixedNoise(60.0, 0.0))
+
+    res = eng.answer(AvgQuery(column="age"), epsilon=1.0)
+    assert isinstance(res, DPResult)
+    assert math.isfinite(res.value) and math.isfinite(res.margin)
+    assert res.value == pytest.approx(60.0)  # floored denominator = 1.0
+
+
+def test_avg_negative_noisy_count_does_not_flip_sign(tmp_path) -> None:
+    # A negative noisy count would silently flip the mean's sign (60 / -5 = -12) and hand
+    # back a plausible-looking wrong number. The floor prevents that.
+    store = SQLiteBudgetStore(tmp_path / "b.db")
+    acct = BudgetAccountant(store=store, identity="a", epoch="e", total_epsilon=10.0)
+    eng = Engine(_tiny_conn(), SCHEMA, acct, mechanism=_FixedNoise(60.0, -5.0))
+
+    res = eng.answer(AvgQuery(column="age"), epsilon=1.0)
+    assert isinstance(res, DPResult)
+    assert res.value > 0 and res.value == pytest.approx(60.0)

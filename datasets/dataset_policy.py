@@ -164,6 +164,10 @@ class DatasetPolicy:
                 kind=c.kind,
                 value_range=c.value_range,
                 categories=c.categories,
+                # Carry the owner's operation allowlist into the trust boundary so the
+                # validator enforces it; effective_ops() resolves the kind-based default
+                # when the column declared none, so this is never None on a real policy.
+                ops=c.effective_ops(),
             )
             for c in self.published()
         }

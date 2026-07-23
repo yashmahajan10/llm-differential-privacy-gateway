@@ -62,11 +62,16 @@ _SCALAR_CHART = {
     "style": "material",
 }
 
+# The gauge fills from the LINEAR best-ledger fraction (one query = one tick), not from
+# remaining_epsilon / total_epsilon. Under the hybrid rule remaining_epsilon is the concave
+# epsilon-at-delta view, which would make the first query look like it consumed a large
+# share and later ones almost none — a misread the meter must avoid (DESIGN section 5.4).
+# The honest epsilon numbers still ride the payload for the label the display renders.
 _BUDGET_CHART = {
     "type": "gauge",
-    "value_field": "remaining_epsilon",
-    "max_field": "total_epsilon",
-    "unit": "epsilon",
+    "value_field": "best_remaining_fraction",
+    "max_value": 1.0,
+    "unit": "fraction_remaining",
     "style": "material",
 }
 

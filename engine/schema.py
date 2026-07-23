@@ -22,12 +22,18 @@ class ColumnSpec:
     value_range: declared (min, max) for a numeric column; None if undeclared.
                  SUM/AVG over a column with value_range=None must be rejected.
     categories:  declared domain for a categorical column (stable histogram bins).
+    ops:         the operations the owner permits on this column ("count", "sum",
+                 "avg", "histogram", "filter"); None means unrestricted. This is an
+                 authority declaration, not a hint: the validator rejects any operation
+                 not listed here, so a compromised compiler cannot invoke an aggregate
+                 the owner withheld even when the column otherwise qualifies for it.
     """
 
     name: str
     kind: str
     value_range: tuple[float, float] | None = None
     categories: tuple[str, ...] | None = None
+    ops: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

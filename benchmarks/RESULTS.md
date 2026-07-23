@@ -1,7 +1,13 @@
+> This file has three dated parts: the **HTTP trusted-pipeline latency** (2026-07-10) and
+> **composition accounting** (2026-07-13) below, and the **MCP querying path** (2026-07-23)
+> at the end. The HTTP numbers characterize the `/query` + LLM surface, where the single
+> compile call dominates; the MCP surface — the one Claude Desktop drives, and now the
+> primary one — has no in-gateway compile call and is measured separately.
+
 # Benchmark results — 2026-07-10
 
 Setup: docker-compose deployment on localhost (macOS, colima), UCI Adult dataset
-(32,561 rows), Python 3.13.
+(32,561 rows), Python 3.13. These numbers are the **HTTP `/query` + LLM** path.
 
 ## Headline
 
@@ -93,3 +99,55 @@ capacity.** The enforced behaviour is not just an accountant unit result.
 No regression from the extra ledger column and rule tag. SQLite store open+charge+close
 p50 0.27 ms; POST /query p50 1.0–1.7 ms; GET /budget 0.42 ms — unchanged from the
 single-ledger baseline above.
+
+---
+
+# MCP querying path — 2026-07-23
+
+The sections above measure the **HTTP `/query` + LLM** surface, where ~99.9% of latency is
+the single Claude compile call. The MCP stdio server — the surface Claude Desktop drives,
+and now the primary one — is different in kind: the connecting agent *is* the intelligence,
+so each tool call carries an already-built structured query straight to the trusted
+pipeline. **There is no in-gateway compile call.** A tool call's latency is therefore the
+trusted pipeline (validate, budget charge, clamped DuckDB aggregate, Laplace noise, audit
+append) plus result serialization — milliseconds, not seconds.
+
+Measured with `bench_mcp.py`: the real `create_server` object (what `python -m mcp_server`
+runs over stdio), driven in-process through `FastMCP.call_tool` over the full 32,561-row
+Adult data, with a temp budget store, a throwaway identity, and no API key. n = 200 per row,
+warmup 10; two runs agreed to within ~0.05 ms at p50. Startup `load_dataset` (CSV → DuckDB)
+~158 ms, paid once.
+
+## Full tool dispatch (`FastMCP.call_tool`, stdio JSON-RPC framing excluded)
+
+| Tool call | p50 | p95 |
+|---|---:|---:|
+| count | 0.50 ms | 0.70 ms |
+| count (one filter) | 0.73 ms | 1.10 ms |
+| sum (capital_gain) | 1.06 ms | 1.36 ms |
+| average (hours_per_week) | 1.12 ms | 1.41 ms |
+| histogram (education, 16 bins) | 1.10 ms | 1.35 ms |
+| get_budget | 0.13 ms | 0.15 ms |
+
+## Where the time goes (handler stages)
+
+| Stage | p50 |
+|---|---:|
+| `AnalyticsService.execute` [count] | 0.50 ms |
+| `AnalyticsService.execute` [sum] | 1.07 ms |
+| `AnalyticsService.execute` [avg] | 1.07 ms |
+| `AnalyticsService.execute` [histogram] | 1.03 ms |
+| `serialize_result` (chart spec + honesty flags) | < 0.01 ms |
+| `get_budget` (report + serialize) | 0.09 ms |
+
+The engine work dominates. `serialize_result` — the chart spec and the server-computed
+honesty flags the MCP payload adds over the HTTP `_serialize` — is sub-microsecond, and
+FastMCP dispatch adds only ~0.05–0.1 ms on top of `execute`. The audit-log append sits on
+the `execute` path and is included in these numbers.
+
+## Takeaway
+
+An MCP tool call resolves in **~0.5–1.5 ms** (get_budget ~0.1 ms) against the full census
+dataset — roughly **three orders of magnitude** below the HTTP + LLM path's ~1.9–3.3 s,
+because the agent, not the gateway, does the language work. The trusted pipeline that
+carries the privacy guarantee is identical on both surfaces; only the compile call differs.

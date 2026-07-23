@@ -60,7 +60,13 @@ def _where(filters: tuple[Filter, ...], schema: Schema) -> tuple[str, list]:
 
 
 def _clamped(column: str, low: float, high: float) -> str:
-    """SQL that clamps `column` into [low, high] before it is aggregated."""
+    """SQL that clamps `column` into [low, high] before it is aggregated.
+
+    `low`/`high` are the declared range floats from the trusted schema (via
+    require_declared_range), never querier-supplied values, so interpolating their
+    `repr` yields a plain numeric literal — not an injection surface. The parameter
+    binding above is for filter *values*, which do come from the untrusted AST.
+    """
     return f"GREATEST(LEAST({quote_ident(column)}, {high!r}), {low!r})"
 
 

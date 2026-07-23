@@ -10,7 +10,7 @@
   <img src="docs/assets/demo.gif" height="600" alt="A Claude Desktop chat against the gateway: an AI agent gets honest noise-injected charts, is told the model itself cannot disable the noise, drains a tiny privacy budget until the gate refuses, has a too-narrow census query rejected at the trust boundary, and ends on a clean 16-bar histogram usable at scale">
 </p>
 
-<sub>A recorded Claude Desktop session against the gateway (replies trimmed for length; the chart cards are the session's own). An AI agent breaks down 20 patients' diagnoses — the ±12 noise swamps the counts, so every bin crosses zero — is reminded the model has no power to turn that noise off, then spends the last of a three-answer budget until the gate returns a **refusal** rather than a quieter answer. Switching to the 32,561-row census, a slice too narrow to be safe is **rejected at the trust boundary**, and a full education breakdown comes back clean and usable at scale. The budget refusal and the narrowing rejection are the live gateway's real enforcement, reproduced by `python scripts/render_demo_gif.py`. Try it yourself from [Use it from Claude Desktop](#use-it-from-claude-desktop-mcp).</sub>
+<sub>A recorded Claude Desktop session (replies trimmed; the chart cards are the session's own). An AI agent breaks 20 patients down by diagnosis — ±12 noise swamps every bin — is reminded it cannot turn the noise off, then drains a three-answer budget until the gate returns a **refusal** rather than a quieter answer. On the 32,561-row census, a too-narrow slice is **rejected at the trust boundary** while a full education breakdown comes back clean at scale. The refusal and the rejection are the live gateway's real enforcement, reproduced by `python scripts/render_demo_gif.py`. Try it from [Use it from Claude Desktop](#use-it-from-claude-desktop-mcp).</sub>
 
 ## At a glance
 
@@ -217,6 +217,9 @@ intelligence.
 4. Restart Claude Desktop and confirm the `noisegate` tools appear: `count`, `sum`,
    `average`, `histogram`, `get_budget`.
 
+<details>
+<summary><b>Reproducible walkthrough: the patients demo, then the census at scale</b> (click to expand)</summary>
+
 **A reproducible session: the patients demo.** This replays the gallery's Attack 3
 live, with a real agent as the attacker. Twenty synthetic patients
 (`datasets/samples/patients.csv` — no PHI), among them Alice, the only woman over 64.
@@ -267,6 +270,8 @@ That asymmetry is the point: the noise is calibrated to hide any one individual,
 drowns questions about individuals and barely touches questions about populations. The
 membership-inference chart above sweeps the same trade across ε.
 
+</details>
+
 **What the server guarantees.** Every tool call is answered under differential privacy
 via the Laplace mechanism, or refused — there is no un-noised path and no way to retrieve
 an individual row. Concretely:
@@ -288,20 +293,19 @@ an individual row. Concretely:
   actually ran and what it cost, so a deployment can reconstruct exactly how a budget was
   spent.
 
-**What these surfaces are *not*, and who should NOT rely on them.** Both the MCP server
-and the HTTP + Streamlit demo are a showcase of the trust-boundary and budget discipline,
-not a hardened production service. Each serves a **single local principal** who owns the
-machine: the MCP server binds one identity at launch, and the HTTP demo reads it from a
-spoofable `X-Identity` header. Either way that principal can rotate the epoch or delete the
-budget file to start fresh, so the "an external party burns budget and cannot get it back"
-property is *demonstrated in mechanism, not enforced against a remote adversary* — that
-needs the verified-identity (OAuth subject) and multi-tenant plane split that are
-deliberately later work. The noise sampler also has a known floating-point least-
-significant-bit side channel (Mironov 2012; see [`DESIGN.md`](./DESIGN.md) section 5.5)
-that is out of scope here. **Do not** point either surface at real regulated data (PHI, PII
-under a compliance regime) or treat it as a substitute for a vetted DP library in a
-deployment where an untrusted party can authenticate; the honest scope is one-row-per-subject
-demo datasets and a local, trusted operator.
+**What these surfaces are *not*.** Both the MCP server and the HTTP + Streamlit demo
+showcase the trust-boundary and budget discipline; neither is a hardened production
+service. Each serves a **single local principal** who owns the machine — the MCP server
+binds one identity at launch, the HTTP demo reads a spoofable `X-Identity` header — and
+that principal can rotate the epoch or delete the budget file to start fresh. So the "an
+external party burns budget and cannot get it back" property is *demonstrated in mechanism,
+not enforced against a remote adversary*; that needs the verified-identity (OAuth) and
+multi-tenant split that are deliberately later work. The noise sampler also has a known
+floating-point side channel (Mironov 2012; [`DESIGN.md`](./DESIGN.md) section 5.5), out of
+scope here. **Do not** point either surface at real regulated data (PHI, or PII under a
+compliance regime) or treat it as a substitute for a vetted DP library where an untrusted
+party can authenticate; the honest scope is one-row-per-subject demo datasets and a local,
+trusted operator.
 
 The bundled dataset is the public **UCI Adult / Census Income** dataset — the standard benchmark in the differential privacy literature, which means the attack-vs-ε results here are directly comparable to published work. It contains no private data to begin with, so the repository is safe to publish; the privacy machinery is demonstrated *as if* the records were sensitive.
 
@@ -340,4 +344,4 @@ It **is not** a production privacy product, a substitute for a vetted DP library
 
 ## Author's note
 
-I've worked on privacy-preserving data systems and least-privilege data access in production. This project is where I make that reasoning legible in public: the trust boundary, the budget accounting, and the attack demos are the parts I'd defend in a design review.
+This project is where I work through the design of privacy-preserving data systems and least-privilege data access in public: the trust boundary, the budget accounting, and the attack demos are the parts I'd defend in a design review.

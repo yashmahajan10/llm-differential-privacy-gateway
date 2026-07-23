@@ -344,4 +344,4 @@ It **is not** a production privacy product, a substitute for a vetted DP library
 
 ## Author's note
 
-I've worked on privacy-preserving data systems and least-privilege data access in production. This project is where I make that reasoning legible in public: the trust boundary, the budget accounting, and the attack demos are the parts I'd defend in a design review.
+This project is where I work through the design of privacy-preserving data systems and least-privilege data access in public: the trust boundary, the budget accounting, and the attack demos are the parts I'd defend in a design review.

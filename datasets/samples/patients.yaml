@@ -1,6 +1,6 @@
 dataset_id: patients-demo
 source:
-  path: datasets/samples/patients.csv
+  path: patients.csv
   format: csv
 privacy_unit:
   kind: row

@@ -62,6 +62,10 @@ def _guarantee_text(policy: DatasetPolicy, service: AnalyticsService, identity: 
     report = service.budget_report(identity).report
     unit = policy.privacy_unit
     eps_q = service.per_query_epsilon
+    # The friendly "answers" unit: epsilon translated into a whole number of questions.
+    # epsilon stays the source of truth; this is a plain-language view of the same budget.
+    total_answers = round(report.total_epsilon / eps_q)
+    answers_left = int(report.remaining_epsilon / eps_q)
     if unit.kind == "entity":
         unit_sentence = (
             f"Privacy unit: one {unit.entity_column} (an entity, what is protected). Each "
@@ -77,8 +81,10 @@ def _guarantee_text(policy: DatasetPolicy, service: AnalyticsService, identity: 
         f"{unit.kind}'s presence or absence measurably changes it.\n\n"
         f"Guarantee: {report.guarantee}\n"
         f"{unit_sentence}\n"
-        f"Per-query cost: epsilon = {eps_q} is charged from a finite, persisted budget "
-        "keyed to your identity and epoch. Reconnecting does not refresh it.\n\n"
+        f"Per-query cost: each question spends epsilon = {eps_q} - about 1 of "
+        f"{total_answers} answers - from a finite, persisted budget keyed to your identity "
+        f"and epoch ({answers_left} of {total_answers} still available). Reconnecting does "
+        "not refresh it.\n\n"
         "Reading an answer: a scalar result is a true value plus calibrated noise; use "
         "the reported value plus or minus the margin, which is a 95 percent confidence "
         "interval, not an exact figure. Do not treat small differences as real.\n\n"
@@ -94,14 +100,76 @@ def _analyst_prompt() -> str:
     return (
         "You are querying a differential-privacy analytics gateway. Work within these "
         "facts:\n\n"
+        "VISUALISATION (always do this - every query result also carries a `chart` spec and "
+        "a matching `display` hint; render the `chart` spec as an interactive artifact as "
+        "the PRIMARY response, never a plain text table - a compact values table may sit "
+        "beneath the chart, but must not replace it):\n"
+        "- histogram results: render as a horizontal BAR chart (bars grow from a bold zero "
+        "reference line, length = noised count) with an error-bar whisker per bar for the 95 "
+        "percent confidence interval; each bar labelled 'value plus or minus margin'. Keep "
+        "it a bar chart, not a dot-and-whisker plot. Use one consistent Material colour for "
+        "all bars (a single-series count is one measure; colouring each bin differently "
+        "encodes nothing); reserve hue for meaning - fade a bar when its interval crosses "
+        "zero to show it is indistinguishable from zero, and never colour negative bars red. "
+        "Each bin carries a server-computed `crosses_zero` flag and the result a "
+        "`distinguishability` summary - trust them, do not recompute; fade the bins flagged "
+        "crossing zero. "
+        "If every bin crosses zero, say so once in the subtitle "
+        "rather than tagging each bar; tag individual bins only when some are distinguishable "
+        "and some are not. At small n a bin or its lower bound can be negative - show that "
+        "honestly, do not clamp to zero, and do not auto-zoom the axis away from the noise. "
+        "Give the chart an honest title and a subtitle stating the 95 percent CI and the "
+        "per-query cost. When comparing two histograms (e.g. two cohorts), draw both as "
+        "grouped bars on one shared axis, colour only telling the series apart, so the "
+        "overlap of their intervals is visible. Footer: state the honest cost and the "
+        "friendly remaining count - this answer cost epsilon epsilon_spent and leaves "
+        "epsilon remaining_epsilon, roughly remaining_epsilon / per-question cost more "
+        "answers at this rate.\n"
+        "- single scalar results (count, sum, average): the result carries a "
+        "`noise_material` flag. If it is false, do NOT chart - state it inline as 'value plus "
+        "or minus margin (95 percent CI)' with the budget line, because a big count or a "
+        "tight mean gains nothing from a one-dot chart. Only if it is true (unreliable, or "
+        "the margin is a large share of the value) render the interval chart - a horizontal "
+        "number line with a filled dot at value, a whisker from value-margin to value+margin, "
+        "the point labelled 'value plus or minus margin', a zero reference line, an honest "
+        "title and 95 percent CI subtitle, and the same footer.\n"
+        "- comparing a measure across several groups (several separate count/average "
+        "queries): collect the results into ONE horizontal BAR chart on a shared axis - one "
+        "labelled bar per group, from zero, with an error-bar whisker and a 'value plus or "
+        "minus margin' label - not separate charts and not a dot plot (dot plots keep "
+        "dropping their row labels; use the bar layout that labels reliably). Every bar MUST "
+        "be labelled with its group; an unlabelled bar is a bug. Exclude any group flagged "
+        "`reliable: false` with a visible note.\n"
+        "- style every artifact with a Material Design look (Material palette, a surface "
+        "card with subtle elevation and rounded corners, clean Roboto-like typography, "
+        "rounded bar ends, faint de-emphasized vertical gridlines with only the zero line "
+        "prominent); use MUI components if the client supports them.\n"
+        "- budget results (get_budget): render as a horizontal gauge artifact filled to "
+        "best_remaining_fraction. Lead with the friendly unit - 'Answers left: N of M', "
+        "M = round(total_epsilon / per_query_epsilon) questions in the whole budget and "
+        "N = floor(remaining_epsilon / per_query_epsilon) remaining - and show the honest "
+        "label alongside it: privacy budget epsilon remaining_epsilon of total_epsilon.\n"
+        "Always render the chart BEFORE any prose explanation.\n\n"
+        "BUDGET:\n"
         "- The budget is finite. Each query spends a fixed epsilon from a persisted "
-        "budget; when it is exhausted the gateway refuses. Read the guarantee resource "
-        "and check get_budget before spending, and plan the few questions that matter "
-        "most rather than probing.\n"
-        "- Every answer is noised. Report a scalar as value plus or minus margin (a 95 "
-        "percent interval), never as exact. Do not read significance into small gaps, and "
-        "do not re-ask the same question hoping to average the noise away - that just "
-        "spends more budget for a guarantee that already accounts for it.\n"
+        "budget; when it is exhausted the gateway refuses. Check get_budget before "
+        "spending, and plan the few questions that matter most rather than probing.\n"
+        "- Before a request that will spend more than one query (for example one per group, "
+        "or a batch of comparisons) or a large share of the remaining budget, state the "
+        "total cost - in epsilon and in questions - and WAIT for the user to confirm before "
+        "running them. Do not auto-spend a batch.\n\n"
+        "INTERPRETING RESULTS:\n"
+        "- Every answer is noised. After showing the chart, explain the confidence "
+        "interval in plain, contextual terms: state the lower and upper bound as concrete "
+        "numbers (value - margin to value + margin), say what those bounds mean for the "
+        "specific question asked (e.g. 'so somewhere between 3 and 27 patients have a "
+        "flu diagnosis'), and note whether the interval is wide or narrow relative to the "
+        "value and why (small dataset = wide interval = strong privacy; large dataset = "
+        "narrow interval = population signal dominates). Never just write 'value ± "
+        "margin' without this plain-language follow-through.\n"
+        "- Do not read significance into small differences between bins or across queries "
+        "when intervals overlap. Do not re-ask the same question hoping to average the "
+        "noise away - that spends more budget for no gain.\n"
         "- Only aggregates are available (count, sum, average, histogram) over the "
         "columns the owner published. There is no way to retrieve an individual row, and "
         "trying to isolate one person will be refused by policy.\n"
@@ -143,7 +211,7 @@ def create_server(
         audit_log=audit_log,
     )
 
-    mcp = FastMCP("dp-gateway")
+    mcp = FastMCP("noisegate")
 
     # The filter predicate model and column enums are generated from the published policy,
     # so an unpublished column is structurally absent - there is no enum it could enter.
@@ -151,6 +219,10 @@ def create_server(
     sum_cols = sum_columns(policy)
     avg_cols = avg_columns(policy)
     hist_cols = histogram_columns(policy)
+
+    # Declared clamp ranges by column, so the serializer can flag an average that lands
+    # outside its range as unreliable (the small-group ratio blow-up). Policy, not data.
+    ranges = {c.name: c.value_range for c in policy.published() if c.value_range}
 
     def _to_filters(filters: "list | None") -> tuple[Filter, ...]:
         """Turn validated filter models into the AST's Filter tuple. The values are still
@@ -168,8 +240,10 @@ def create_server(
             # so the agent can correct and re-ask on a later call.
             raise ToolError(f"invalid query [{result.rule.value}]: {result.reason}")
         # A DPResult, HistogramResult, or Refusal - serialize_result renders a refusal as
-        # a first-class result (kind "refusal"), not an error.
-        return serialize_result(result, query)
+        # a first-class result (kind "refusal"), not an error. Pass the queried column's
+        # declared range so an out-of-range average is flagged unreliable by trusted code.
+        col = getattr(query, "column", None)
+        return serialize_result(result, query, value_range=ranges.get(col))
 
     # --- querying tools (schemas generated from the policy) --------------------------
 
@@ -180,7 +254,9 @@ def create_server(
         count,
         name="count",
         description="Count matching rows under differential privacy. Optional filters "
-        "narrow the population; the result is a noised count with a 95 percent interval.",
+        "narrow the population; the result is a noised count with a 95 percent interval. "
+        "Show the result as an interactive chart artifact (a compact values table may "
+        "accompany it, but never replace it).",
     )
 
     if sum_cols:
@@ -194,7 +270,9 @@ def create_server(
             name="sum",
             description="Sum a published numeric column with a declared range under "
             "differential privacy. Values are clamped to the declared range before "
-            "summation; the result is noised with a 95 percent interval.",
+            "summation; the result is noised with a 95 percent interval. Show the result "
+            "as an interactive chart artifact (a compact values table may accompany it, but "
+            "never replace it).",
         )
 
     if avg_cols:
@@ -208,7 +286,8 @@ def create_server(
             name="average",
             description="Average a published numeric column with a declared range under "
             "differential privacy. Values are clamped to the declared range; the result "
-            "is noised with a 95 percent interval.",
+            "is noised with a 95 percent interval. Show the result as an interactive chart "
+            "artifact (a compact values table may accompany it, but never replace it).",
         )
 
     if hist_cols:
@@ -223,7 +302,9 @@ def create_server(
             histogram,
             name="histogram",
             description="Noised counts per category of a published categorical column. "
-            "Each bin carries its own 95 percent interval.",
+            "Each bin carries its own 95 percent interval. Show the result as an "
+            "interactive chart artifact (a compact values table may accompany it, but never "
+            "replace it).",
         )
 
     def get_budget() -> dict:

@@ -1,0 +1,42 @@
+# Demo-recording policy for the screencast (see docs/SCREENCAST.md).
+# Identical to patients.yaml except for a deliberately tight budget: total_epsilon 0.75
+# at 0.25/query is exactly 3 answers. Three is chosen on purpose: the dataset has only three
+# broad, whole-group aggregates (diagnosis, sex, average age), and the model refuses to spend
+# its last budget on narrower small-group queries it judges uninformative -- so a 3-answer
+# budget drains cleanly on the broad queries alone, without the model balking. per_query is
+# unchanged, so the noise is still +/-12 -- only the answer count shrinks. A 20-row dataset
+# warranting only a handful of questions is honest, not a toy. Do not point production here.
+dataset_id: patients-demo
+source:
+  path: patients.csv
+  format: csv
+privacy_unit:
+  kind: row
+columns:
+  patient_id:
+    publish: false
+  name:
+    publish: false
+  age:
+    publish: true
+    kind: numeric
+    range: [0, 120]
+  zip:
+    publish: false
+  sex:
+    publish: true
+    kind: categorical
+    categories: [M, F]
+  diagnosis:
+    publish: true
+    kind: categorical
+    categories: [healthy, flu, hypertension, diabetes, cancer]
+budget:
+  total_epsilon: 0.75
+  per_query_epsilon: 0.25
+  epoch: v1
+  composition: hybrid
+limits:
+  max_groups: 5
+  max_filters: 3
+  min_window_fraction: 0.05

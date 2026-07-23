@@ -154,6 +154,15 @@ def _filter_column_enum(schema: dict) -> list:
     pytest.fail(f"no filter model found in schema $defs: {json.dumps(schema)[:400]}")
 
 
+def _filter_value_description(schema: dict) -> str:
+    """The description of the filter object's `value` field, wherever pydantic put it."""
+    for definition in schema.get("$defs", {}).values():
+        props = definition.get("properties", {})
+        if "column" in props and "op" in props and "value" in props:
+            return props["value"].get("description", "")
+    pytest.fail(f"no filter model found in schema $defs: {json.dumps(schema)[:400]}")
+
+
 # --- the querying surface is exactly the querying plane ------------------------------
 
 
@@ -271,6 +280,81 @@ def test_every_query_tool_result_carries_remaining_budget(tmp_path):
     # Each query spent per_query_epsilon (0.5) from a 5.0 budget, in order, so the budget
     # rides down monotonically: 4.5, 4.0, 3.5, 3.0.
     assert remaining == [pytest.approx(v) for v in (4.5, 4.0, 3.5, 3.0)]
+
+
+# --- filter values are discoverable without spending a query -------------------------
+
+
+def test_filter_value_description_lists_categorical_values_so_no_probe_needed(tmp_path):
+    # A chatty agent should read a categorical column's valid values from the tool schema,
+    # not spend a live query to discover a label (MCP_DESIGN_REVIEW finding 4). The value
+    # field stays permissively typed - the validator is the gate - but its description
+    # surfaces every filterable categorical's declared values, mapped to the column.
+    schema = _tool_schema(_server(tmp_path), "count")
+    desc = _filter_value_description(schema)
+    for value in ("N", "S", "eng", "ops"):
+        assert value in desc, f"categorical value {value!r} not surfaced in filter guidance"
+    for column in PUBLISHED_CATEGORICAL:
+        assert column in desc
+    assert "do not spend a query" in desc.lower()
+
+
+# --- results carry rendering hints without altering the wire shape -------------------
+
+
+def test_results_carry_chart_and_display_hints_without_altering_wire_fields(tmp_path):
+    # The chart spec and display hint are additive presentational metadata on the MCP
+    # payload; they must not perturb the numeric wire fields a client relies on.
+    server = _server(tmp_path)
+
+    scalar = _payload(_call_tool(server, "count", {}))
+    assert scalar["kind"] == "scalar"
+    assert {"value", "margin", "confidence", "epsilon_spent", "remaining_epsilon"} <= scalar.keys()
+    assert scalar["chart"]["type"] == "interval"
+    assert scalar["chart"]["clamp_negatives_to_zero"] is False
+    assert isinstance(scalar["display"], str) and scalar["display"]
+
+    hist = _payload(_call_tool(server, "histogram", {"group_by": "region"}))
+    assert hist["kind"] == "histogram"
+    assert "bins" in hist and "remaining_epsilon" in hist
+    # The server computes the honesty verdict, not the model: each bin carries crosses_zero,
+    # and a distinguishability summary rides the payload with a consistent count.
+    assert all("crosses_zero" in b for b in hist["bins"])
+    dist = hist["distinguishability"]
+    assert dist["total"] == len(hist["bins"])
+    assert dist["distinguishable"] == sum(not b["crosses_zero"] for b in hist["bins"])
+    assert dist["indistinguishable"] == [b["key"] for b in hist["bins"] if b["crosses_zero"]]
+    assert hist["chart"]["type"] == "bar_horizontal"
+    # The honesty flags the demo depends on: never clamp negatives, never auto-zoom, and
+    # mark a bin whose interval crosses zero as indistinguishable from it - but dedupe that
+    # flag into the subtitle when every bin crosses zero, rather than tagging each bar.
+    assert hist["chart"]["flag_ci_crossing_zero"] is True
+    assert hist["chart"]["flag_placement"] == "subtitle_if_uniform_else_per_bin"
+    assert hist["chart"]["clamp_negatives_to_zero"] is False
+    assert hist["chart"]["auto_zoom"] is False
+    # A single-series count is one colour (per-bin hues would encode nothing); hue is
+    # reserved for meaning - a bar fades when its interval crosses zero. The artifact also
+    # carries the shared Material style.
+    assert hist["chart"]["color_by"] == "single_series"
+    assert hist["chart"]["fade_when_ci_crosses_zero"] is True
+    assert hist["chart"]["style"] == "material"
+    assert isinstance(hist["display"], str) and hist["display"]
+
+    # An average carries a server-computed reliability verdict (income has a declared range,
+    # so the serializer can judge an out-of-range mean unreliable). Presence is pinned; the
+    # value is noise-dependent, so it is not asserted.
+    avg = _payload(_call_tool(server, "average", {"column": "income"}))
+    assert avg["kind"] == "scalar"
+    assert isinstance(avg["reliable"], bool)
+    # Every scalar also carries whether its noise is material enough to chart at all.
+    assert isinstance(avg["noise_material"], bool)
+    assert isinstance(scalar["noise_material"], bool)
+
+    budget = _payload(_call_tool(server, "get_budget", {}))
+    assert budget["chart"]["type"] == "gauge"
+    # Wire fields the friendly "answers left" view is derived FROM stay present and named.
+    assert {"total_epsilon", "remaining_epsilon", "per_query_epsilon"} <= budget.keys()
+    assert isinstance(budget["display"], str) and budget["display"]
 
 
 # --- exhausted budget refuses as a result, never an error, never a noisier answer ----

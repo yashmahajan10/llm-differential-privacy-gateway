@@ -1,5 +1,5 @@
-"""Identity resolution (section 3.E) - the seam that turns a transport's request
-context into the identity component of the budget key.
+"""Identity resolution - the seam that turns a transport's request context into the
+identity component of the budget key.
 
 Budget is keyed to (identity, epoch, dataset_id) and persisted; the identity here is
 that key's identity. It is deliberately NOT the transport session: reconnecting or

@@ -49,3 +49,12 @@ dp-mcp = "mcp_server.__main__:main"
 
 [tool.setuptools]
 packages = ["api", "attacks", "compiler", "datasets", "engine", "identity", "mcp_server", "service", "ui", "validation"]
+
+[tool.ruff.lint]
+# Pin the rule set explicitly so lint results do not drift as ruff's defaults change
+# across versions (0.16 widened them); CI installs the latest ruff.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Scripts bootstrap sys.path before the repo imports so they run standalone from a clone.
+"scripts/*" = ["E402"]

@@ -1,4 +1,4 @@
-"""Identifier-quoting regression (MCP_DESIGN.md section 3.I).
+"""Identifier-quoting regression for the executor's string-built SQL.
 
 Once column and table names come from owner-authored policy instead of the trusted
 hardcoded schema, they are attacker-shaped input to the string-built SQL in the executor.

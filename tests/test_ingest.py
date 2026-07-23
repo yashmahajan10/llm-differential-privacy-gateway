@@ -1,4 +1,4 @@
-"""Ingestion guarantees for load_dataset (MCP_DESIGN.md section 3.C).
+"""Ingestion guarantees for load_dataset.
 
 Allowlist-by-default applied to *ingestion*: a source whose declared format is not on the
 native reader allowlist (CSV, Parquet, DuckDB, SQLite) must be refused at load, never
@@ -106,7 +106,7 @@ def test_headerless_csv_names_and_trims(tmp_path):
     assert loaded.row_count == 3
 
 
-# --- re-lint against the loaded structure: fail closed (section 3.C step 2) ------------
+# --- re-lint against the loaded structure: fail closed ---------------------------------
 
 
 def test_missing_published_column_refused_at_load(tmp_path):

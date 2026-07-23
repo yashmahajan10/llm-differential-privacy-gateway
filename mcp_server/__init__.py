@@ -1,4 +1,4 @@
-"""MCP surface for the DP gateway (MCP_DESIGN.md section 3.F) - querying plane only.
+"""MCP surface for the DP gateway - querying plane only.
 
 The client agent connecting over MCP is the untrusted query author. Everything in this
 package is transport glue: the generated tool schemas steer the agent toward valid

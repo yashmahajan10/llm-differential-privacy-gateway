@@ -53,8 +53,8 @@ the regression test are deterministic; section 5.5 permits seeding for tests/exp
 never touches the unseeded running/API path — ``build_engine`` defaults to the production
 unseeded source, and ``test_running_path_is_unseeded`` asserts the seam does not leak.
 
-BUDGET (section 4 of the design note): a fresh in-process accountant per trial
-----------------------------------------------------------------------
+BUDGET: a fresh in-process accountant per trial
+-----------------------------------------------
 The object under test is a *single* ε-release's leakage; estimating its distribution
 needs many i.i.d. releases at the *same* fixed ε. A shared accountant would (correctly)
 refuse once the budget drained — the system doing its job would stop us characterizing
@@ -87,7 +87,7 @@ from engine.rng import SeededSource
 # this tuple: you cannot sample Lap(0), so its success rate is computed exactly, not drawn.
 EPSILONS: tuple[float, ...] = (8.0, 4.0, 2.0, 1.0, 0.5)
 
-# Trials per ε (agreed, design note section 2). p̂ is a binomial proportion with worst-case SE
+# Trials per ε. p̂ is a binomial proportion with worst-case SE
 # ½/√T = 0.005 at p = 0.5 (the hard small-ε end), so the 95% half-width there is ±0.01 and
 # tighter everywhere else. In-process and seeded, so the whole sweep is a deterministic
 # ~30 s. See the regression test for the CI-runtime-vs-statistical-power tradeoff.

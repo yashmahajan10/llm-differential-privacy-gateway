@@ -4,7 +4,7 @@ Everything here derives from `policy.published()` and `ColumnPolicy.effective_op
 so an unpublished column is structurally absent from every generated enum - there is no
 list it could leak into. The generated schemas are a usability feature that steers the
 untrusted agent toward valid queries; the trusted Validator below the surface remains
-the real gate (MCP_DESIGN.md section 3.F).
+the real gate (DESIGN.md section 4).
 
 The column enums are runtime-built `typing.Literal` types (pydantic renders them as
 JSON-schema enums), and the filter argument is a runtime-built pydantic model whose
@@ -68,7 +68,7 @@ def column_literal(names: tuple[str, ...]):
 def _value_description(policy: DatasetPolicy) -> str:
     """Guidance for the filter `value` field: list each filterable categorical column's
     declared values so the agent reads a valid label here instead of spending a live query
-    to discover it (the chatty-agent budget waste MCP_DESIGN_REVIEW finding 4 anticipated).
+    to discover it (a chatty agent probing for labels is pure budget waste).
     This only steers - the value type stays permissive and the validator remains the gate."""
     cats_by_col = {
         c.name: c.categories

@@ -1,9 +1,9 @@
-"""Fail-closed linter cases for the dataset policy (MCP_DESIGN.md section 3.A).
+"""Fail-closed linter cases for the dataset policy.
 
 These are written red-first: they pin the linter's contract before the linter exists.
 A valid policy must pass; every failure mode must *refuse* (raise PolicyError), and the
 loader must never invent a value range or category list from data (the never-data-derived
-guarantee, non-negotiable 3). Warnings are UX-only and must not refuse.
+guarantee). Warnings are UX-only and must not refuse.
 
 The linter's structure-dependent checks (declared column exists, kind matches dtype) take
 a *structural schema*: a mapping of column name -> dtype token, names and dtypes ONLY. That

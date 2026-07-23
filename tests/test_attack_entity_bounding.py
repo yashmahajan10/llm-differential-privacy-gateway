@@ -1,4 +1,4 @@
-"""Entity-level contribution bounding, pinned by attack (MCP_DESIGN.md section 3.B).
+"""Entity-level contribution bounding, pinned by attack.
 
 THE GUARANTEE UNDER TEST
 ------------------------

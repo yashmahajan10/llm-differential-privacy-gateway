@@ -1,4 +1,4 @@
-"""The stdio MCP querying server (MCP_DESIGN.md section 3.F) - querying plane only.
+"""The stdio MCP querying server - querying plane only.
 
 Built against the official `mcp` Python SDK, installed version 1.28.1 (FastMCP;
 `add_tool` / `resource` / `prompt` / `list_tools` / `read_resource` APIs verified against
@@ -20,7 +20,7 @@ Three deliberate design points:
 - A validation rejection is surfaced as a tool *error* carrying the rule and reason, so
   the agent can repair across calls. A budget *refusal* is surfaced as a normal result
   (kind "refusal"), never an error - continuing to answer is what leaks, and an error
-  would invite a retry (non-negotiables 8).
+  would invite a retry (DESIGN.md section 5.4).
 - This module must NOT use `from __future__ import annotations`. The handler argument
   types are runtime-built (`typing.Literal` over the published columns, a per-policy
   pydantic filter model) and closure-local; FastMCP reads them via

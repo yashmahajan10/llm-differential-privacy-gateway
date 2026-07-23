@@ -1,4 +1,4 @@
-"""AnalyticsService (section 3.D) - the transport-agnostic core of a DP deployment.
+"""AnalyticsService - the transport-agnostic core of a DP deployment.
 
 Everything needed to serve differentially private answers over one dataset, with none
 of the transport. FastAPI, the MCP server, and tests all construct one of these and call
@@ -19,8 +19,7 @@ onto a scoped one.
 Store lifetime. A fresh budget store is opened per call, not held for the service's life:
 SQLite connections are thread-affine and FastAPI answers each request on a threadpool
 thread, so a single shared store would break under concurrency. The store is a cache; the
-file is the truth. (The section 3.D sketch passes a store instance; the running code
-opens per call for exactly this reason.)
+file is the truth.
 """
 
 from __future__ import annotations

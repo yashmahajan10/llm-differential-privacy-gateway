@@ -48,7 +48,6 @@ not depend on how the query was proposed.
 
 from __future__ import annotations
 
-import statistics
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,7 +59,7 @@ from engine.budget_store import SQLiteBudgetStore
 from engine.engine import Engine
 from engine.executor import quote_ident
 from engine.mechanism import LaplaceMechanism
-from engine.result import HistogramBin, HistogramResult, Refusal
+from engine.result import HistogramResult, Refusal
 from engine.schema import ColumnSpec, Schema
 
 # ---------------------------------------------------------------------------
@@ -445,13 +444,13 @@ def main() -> None:
     print("=" * 78)
     print()
     print(
-        f"Dataset: 20 synthetic patients (DESIGN.md section 6.4). All data is synthetic."
+        "Dataset: 20 synthetic patients (DESIGN.md section 6.4). All data is synthetic."
     )
     print(
-        f"Re-identification structure: sex + age uniquely identify Alice in this cohort"
+        "Re-identification structure: sex + age uniquely identify Alice in this cohort"
     )
     print(
-        f"(Sweeney 2002: ZIP + DOB + sex uniquely identifies ~87% of the US population)."
+        "(Sweeney 2002: ZIP + DOB + sex uniquely identifies ~87% of the US population)."
     )
     print()
     print(
@@ -494,7 +493,7 @@ def main() -> None:
     print()
     print("-" * 78)
     print(
-        f"WITH DP ON  —  noise, guard, and budget together defeat the attack"
+        "WITH DP ON  —  noise, guard, and budget together defeat the attack"
     )
     print("-" * 78)
     print()

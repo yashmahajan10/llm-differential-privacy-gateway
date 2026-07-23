@@ -21,7 +21,7 @@ import pytest
 
 from engine.ast import Filter, HistogramQuery
 from engine.mechanism import LaplaceMechanism
-from engine.result import HistogramResult, Refusal
+from engine.result import HistogramResult
 from engine.rng import SecretsSource, SeededSource
 from validation.result import Rejected, Rule
 from validation.validator import Validator

@@ -1,6 +1,6 @@
-"""MCP server tests (MCP_DESIGN.md section 3.F, querying plane only).
+"""MCP server tests - querying plane only.
 
-These pin the section 6 verification item "dynamic tools reflect policy": the generated
+These pin that the dynamic tools reflect the policy: the generated
 tool schemas expose exactly the published columns with their legal ops, an unpublished
 column is absent from every enum and is rejected if forced, results carry the interval
 and the decremented budget, and an exhausted budget refuses as a first-class result -
@@ -287,7 +287,7 @@ def test_every_query_tool_result_carries_remaining_budget(tmp_path):
 
 def test_filter_value_description_lists_categorical_values_so_no_probe_needed(tmp_path):
     # A chatty agent should read a categorical column's valid values from the tool schema,
-    # not spend a live query to discover a label (MCP_DESIGN_REVIEW finding 4). The value
+    # not spend a live query to discover a label. The value
     # field stays permissively typed - the validator is the gate - but its description
     # surfaces every filterable categorical's declared values, mapped to the column.
     schema = _tool_schema(_server(tmp_path), "count")

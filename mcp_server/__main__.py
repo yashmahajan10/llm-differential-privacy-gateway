@@ -47,8 +47,9 @@ def main() -> None:
     store_path = Path(os.environ.get("BUDGET_DB_PATH", DEFAULT_BUDGET_DB))
     store_path.parent.mkdir(parents=True, exist_ok=True)
     identity = ConfigIdentity(os.environ.get("DP_IDENTITY", DEFAULT_IDENTITY)).resolve()
-    # Audit on by default (auditability is the point of M4); an explicit empty value opts
-    # out. The path is resolved before the server exists, alongside the budget ledger.
+    # Audit on by default (a trail you must remember to enable is not a trail); an
+    # explicit empty value opts out. The path is resolved before the server exists,
+    # alongside the budget ledger.
     audit_path = os.environ.get("AUDIT_LOG_PATH", str(DEFAULT_AUDIT_LOG))
     audit_log = JsonlAuditLog(audit_path) if audit_path else None
     server = create_server(

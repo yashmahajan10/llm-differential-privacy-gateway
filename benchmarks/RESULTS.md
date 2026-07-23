@@ -1,8 +1,8 @@
 > This file has three dated parts: the **HTTP trusted-pipeline latency** (2026-07-10) and
 > **composition accounting** (2026-07-13) below, and the **MCP querying path** (2026-07-23)
 > at the end. The HTTP numbers characterize the `/query` + LLM surface, where the single
-> compile call dominates; the MCP surface — the one Claude Desktop drives, and now the
-> primary one — has no in-gateway compile call and is measured separately.
+> compile call dominates; the MCP surface (the one Claude Desktop drives, and now the
+> primary one) has no in-gateway compile call and is measured separately.
 
 # Benchmark results — 2026-07-10
 
@@ -12,8 +12,8 @@ Setup: docker-compose deployment on localhost (macOS, colima), UCI Adult dataset
 ## Headline
 
 End-to-end `/query` latency is ~1.9–3.3 s, and >99.9% of it is the single Claude
-compile call. The trusted pipeline — validation, budget charge, clamped DuckDB
-aggregation over all rows, Laplace noise — takes 1–2 ms total. Latency work is
+compile call. The trusted pipeline (validation, budget charge, clamped DuckDB
+aggregation over all rows, Laplace noise) takes 1–2 ms total. Latency work is
 compiler work; nothing below the trust boundary is a bottleneck.
 
 ## Trusted pipeline (`bench_pipeline.py`, stub compiler)
@@ -34,7 +34,7 @@ Startup `load_census` (CSV → DuckDB): ~113 ms, paid once.
 
 Two full passes per config, four for Haiku. "Compliant" = validated with the
 expected op on the first attempt, or refused when a refusal was expected. Every
-config compiled every question correctly on the first attempt — the repair loop
+config compiled every question correctly on the first attempt; the repair loop
 never fired.
 
 | Config | Compliance | p50 | Notes |
@@ -57,7 +57,7 @@ never fired.
 1. Applied: `effort=low` on the compile call (commit alongside these files).
 2. Recommended, not applied: switch the compiler to `claude-haiku-4-5`
    (~1.3–1.5 s end-to-end expected). Flawless on this battery, and the
-   architecture makes a weaker compiler safe by construction — worst case is a
+   architecture makes a weaker compiler safe by construction, so the worst case is a
    rejection or refusal, never a privacy leak. Held back only because the
    battery is 10 questions; worth a broader battery before switching. Needs
    `effort=None` (Haiku rejects the parameter).
@@ -91,13 +91,13 @@ below the pure floor: at ε_q = 0.05, capacity is 308 at δ = 1e-6 and 216 at δ
 ## End-to-end over real data (`--real-engine`)
 
 Charging real COUNT queries over the Adult data (n = 32,561) through the full Engine and
-budget store under the hybrid rule: **answered 308, then refused — matching the predicted
+budget store under the hybrid rule: **answered 308, then refused, matching the predicted
 capacity.** The enforced behaviour is not just an accountant unit result.
 
 ## Pipeline latency after the schema change (`bench_pipeline.py`)
 
 No regression from the extra ledger column and rule tag. SQLite store open+charge+close
-p50 0.27 ms; POST /query p50 1.0–1.7 ms; GET /budget 0.42 ms — unchanged from the
+p50 0.27 ms; POST /query p50 1.0–1.7 ms; GET /budget 0.42 ms, unchanged from the
 single-ledger baseline above.
 
 ---
@@ -105,12 +105,12 @@ single-ledger baseline above.
 # MCP querying path — 2026-07-23
 
 The sections above measure the **HTTP `/query` + LLM** surface, where ~99.9% of latency is
-the single Claude compile call. The MCP stdio server — the surface Claude Desktop drives,
-and now the primary one — is different in kind: the connecting agent *is* the intelligence,
+the single Claude compile call. The MCP stdio server (the surface Claude Desktop drives,
+and now the primary one) is different in kind: the connecting agent *is* the intelligence,
 so each tool call carries an already-built structured query straight to the trusted
 pipeline. **There is no in-gateway compile call.** A tool call's latency is therefore the
 trusted pipeline (validate, budget charge, clamped DuckDB aggregate, Laplace noise, audit
-append) plus result serialization — milliseconds, not seconds.
+append) plus result serialization: milliseconds, not seconds.
 
 Measured with `bench_mcp.py`: the real `create_server` object (what `python -m mcp_server`
 runs over stdio), driven in-process through `FastMCP.call_tool` over the full 32,561-row
@@ -140,14 +140,14 @@ warmup 10; two runs agreed to within ~0.05 ms at p50. Startup `load_dataset` (CS
 | `serialize_result` (chart spec + honesty flags) | < 0.01 ms |
 | `get_budget` (report + serialize) | 0.09 ms |
 
-The engine work dominates. `serialize_result` — the chart spec and the server-computed
-honesty flags the MCP payload adds over the HTTP `_serialize` — is sub-microsecond, and
+The engine work dominates. `serialize_result` (the chart spec and the server-computed
+honesty flags the MCP payload adds over the HTTP `_serialize`) is sub-microsecond, and
 FastMCP dispatch adds only ~0.05–0.1 ms on top of `execute`. The audit-log append sits on
 the `execute` path and is included in these numbers.
 
 ## Takeaway
 
 An MCP tool call resolves in **~0.5–1.5 ms** (get_budget ~0.1 ms) against the full census
-dataset — roughly **three orders of magnitude** below the HTTP + LLM path's ~1.9–3.3 s,
+dataset, roughly **three orders of magnitude** below the HTTP + LLM path's ~1.9–3.3 s,
 because the agent, not the gateway, does the language work. The trusted pipeline that
 carries the privacy guarantee is identical on both surfaces; only the compile call differs.

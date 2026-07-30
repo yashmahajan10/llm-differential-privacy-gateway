@@ -24,7 +24,7 @@ from engine.executor import (
     true_sum,
     validate_filters,
 )
-from engine.mechanism import LaplaceMechanism, confidence_margin, scale
+from engine.mechanism import LaplaceMechanism, confidence_margin, scale, two_laplace_margin
 from engine.result import DPResult, HistogramBin, HistogramResult, Refusal
 from engine.schema import Schema
 from engine.sensitivity import (
@@ -138,11 +138,16 @@ class Engine:
         safe_c = max(noisy_c, 1.0)
         avg = noisy_s / safe_c
 
-        # Interval: propagate the SUM's Laplace interval through the division by the
-        # count. The count's own noise is negligible for groups large enough to be
-        # answerable, so this stays calibrated and consistent with the SUM/COUNT
-        # intervals; it is not meant for tiny groups, where the ratio is unstable.
-        margin = confidence_margin(scale(delta_sum, eps_sum), CONFIDENCE) / safe_c
+        # Interval: the error is (noisy_s - avg*noisy_c)/C, so both noise terms enter --
+        # the sum's, and the count's scaled by the mean. The half-width is therefore the
+        # quantile of a *difference* of two Laplaces, not of the sum's alone; the count
+        # term matters whenever the mean is an appreciable fraction of the declared range.
+        # Scaling by the noisy avg is post-processing of values already released and
+        # already charged, exactly as the safe_c floor above is, so it costs no extra
+        # epsilon. Not meant for tiny groups, where the ratio itself is unstable.
+        margin = two_laplace_margin(
+            scale(delta_sum, eps_sum), abs(avg) * scale(k, eps_count), CONFIDENCE
+        ) / safe_c
 
         return DPResult(
             value=avg,

@@ -49,6 +49,49 @@ def confidence_margin(b: float, confidence: float = 0.95) -> float:
     return -b * math.log(1.0 - confidence)
 
 
+def two_laplace_margin(b1: float, b2: float, confidence: float = 0.95) -> float:
+    """Half-width m with P(|Lap(0, b1) - Lap(0, b2)| <= m) = confidence.
+
+    An AVG is a noisy SUM over a noisy COUNT, and its error is (N_s - avg*N_c)/C: the
+    SUM's noise *and* the COUNT's noise scaled by the mean. Calibrating that interval
+    needs the quantile of the difference, and the count term carries real weight once the
+    mean is an appreciable fraction of max(|L|,|U|) -- about 0.43 of it on the bundled
+    census, and higher for a column whose values sit near the top of its declared range.
+
+    For independent X ~ Lap(0, b1), Y ~ Lap(0, b2) with b1 != b2,
+        P(|X - Y| > t) = (b1^2 * exp(-t/b1) - b2^2 * exp(-t/b2)) / (b1^2 - b2^2),
+    which is monotone in t, so the exact quantile follows by bisection. b1 == b2 is a
+    removable singularity (0/0); nudging one scale off it is continuous to well under the
+    precision anyone reads a margin at.
+    """
+    if not 0.0 < confidence < 1.0:
+        raise ValueError(f"confidence must be in (0, 1), got {confidence}")
+    if b1 < 0 or b2 < 0:
+        raise ValueError(f"scales must be >= 0, got {b1}, {b2}")
+    # A zero-scale term contributes no noise: fall back to the single-Laplace half-width.
+    if b2 <= 0:
+        return confidence_margin(b1, confidence)
+    if b1 <= 0:
+        return confidence_margin(b2, confidence)
+    if abs(b1 - b2) <= 1e-9 * max(b1, b2):
+        b2 = b1 * (1.0 + 1e-9)
+
+    def tail(t: float) -> float:
+        return (b1 * b1 * math.exp(-t / b1) - b2 * b2 * math.exp(-t / b2)) / (b1 * b1 - b2 * b2)
+
+    target = 1.0 - confidence
+    lo, hi = 0.0, 10.0 * max(b1, b2)
+    while tail(hi) > target:
+        hi *= 2.0
+    for _ in range(200):
+        mid = (lo + hi) / 2.0
+        if tail(mid) > target:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
+
+
 class LaplaceMechanism:
     """Adds calibrated Laplace noise to a true answer.
 

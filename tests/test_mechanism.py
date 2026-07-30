@@ -113,10 +113,13 @@ def test_two_laplace_margin_hits_the_stated_confidence_exactly() -> None:
 def test_two_laplace_margin_is_continuous_through_the_equal_scale_singularity() -> None:
     # b1 == b2 is a removable singularity in the tail formula (0/0). Approaching it from
     # either side must not blow up or jump.
+    # The margin moves with the gap, so the tolerance has to as well: a 0.1% difference in
+    # scale is a real 0.1% difference in the answer, not a numerical artefact.
     at = two_laplace_margin(500.0, 500.0)
     for gap in (1e-9, 1e-6, 1e-3):
-        assert two_laplace_margin(500.0, 500.0 * (1 + gap)) == pytest.approx(at, rel=1e-4)
-        assert two_laplace_margin(500.0 * (1 + gap), 500.0) == pytest.approx(at, rel=1e-4)
+        tol = max(10.0 * gap, 1e-9)
+        assert two_laplace_margin(500.0, 500.0 * (1 + gap)) == pytest.approx(at, rel=tol)
+        assert two_laplace_margin(500.0 * (1 + gap), 500.0) == pytest.approx(at, rel=tol)
 
 
 def test_two_laplace_margin_matches_the_empirical_quantile() -> None:

@@ -10,9 +10,18 @@ Two distinct things are checked here:
 
 from __future__ import annotations
 
-import numpy as np
+import math
 
-from engine.mechanism import LaplaceMechanism, laplace_noise, scale
+import numpy as np
+import pytest
+
+from engine.mechanism import (
+    LaplaceMechanism,
+    confidence_margin,
+    laplace_noise,
+    scale,
+    two_laplace_margin,
+)
 from engine.rng import SecretsSource, SeededSource
 
 
@@ -71,3 +80,48 @@ def test_empirical_noise_matches_laplace_scale() -> None:
     assert abs(noise.mean()) < 0.03 * b
     assert np.isclose(np.abs(noise).mean(), b, rtol=0.03)
     assert np.isclose(noise.var(), 2.0 * b**2, rtol=0.05)
+
+
+# --- the two-Laplace margin an AVG interval needs ------------------------------------
+
+
+def test_two_laplace_margin_degenerates_to_the_single_laplace_margin() -> None:
+    # A zero-scale second term contributes no noise, so the half-width is the plain one.
+    assert two_laplace_margin(200.0, 0.0) == confidence_margin(200.0)
+    assert two_laplace_margin(0.0, 200.0) == confidence_margin(200.0)
+
+
+def test_two_laplace_margin_is_wider_than_ignoring_the_second_term() -> None:
+    # The census AVG case: sum scale 4000, count-noise-scaled-by-the-mean 1617.
+    m = two_laplace_margin(4000.0, 1617.0)
+    assert m > confidence_margin(4000.0)
+    assert m == pytest.approx(confidence_margin(4000.0) * 1.059, rel=0.01)
+
+
+def test_two_laplace_margin_hits_the_stated_confidence_exactly() -> None:
+    # P(|Lap(b1) - Lap(b2)| > m) = (b1^2 e^(-m/b1) - b2^2 e^(-m/b2)) / (b1^2 - b2^2).
+    # Solving that for m is the whole job, so check the identity it is solving.
+    def tail(t: float, b1: float, b2: float) -> float:
+        return (b1 * b1 * math.exp(-t / b1) - b2 * b2 * math.exp(-t / b2)) / (b1 * b1 - b2 * b2)
+
+    for b1, b2, conf in [
+        (4000.0, 1617.0, 0.95), (180.0, 77.2, 0.95), (10.0, 9.0, 0.99), (1.0, 0.2, 0.90),
+    ]:
+        assert tail(two_laplace_margin(b1, b2, conf), b1, b2) == pytest.approx(1.0 - conf, abs=1e-9)
+
+
+def test_two_laplace_margin_is_continuous_through_the_equal_scale_singularity() -> None:
+    # b1 == b2 is a removable singularity in the tail formula (0/0). Approaching it from
+    # either side must not blow up or jump.
+    at = two_laplace_margin(500.0, 500.0)
+    for gap in (1e-9, 1e-6, 1e-3):
+        assert two_laplace_margin(500.0, 500.0 * (1 + gap)) == pytest.approx(at, rel=1e-4)
+        assert two_laplace_margin(500.0 * (1 + gap), 500.0) == pytest.approx(at, rel=1e-4)
+
+
+def test_two_laplace_margin_matches_the_empirical_quantile() -> None:
+    # Prove it against samples, not just against its own formula.
+    rng = np.random.default_rng(4242)
+    b1, b2 = 4000.0, 1617.0
+    draws = np.abs(rng.laplace(0.0, b1, 400_000) - rng.laplace(0.0, b2, 400_000))
+    assert two_laplace_margin(b1, b2) == pytest.approx(float(np.quantile(draws, 0.95)), rel=0.01)

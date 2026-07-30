@@ -59,22 +59,55 @@ def test_avg_without_range_is_rejected_without_charge(tmp_path, census_conn) -> 
     assert acct.remaining() == pytest.approx(1.0)  # nothing charged
 
 
+def _measure_coverage(tmp_path, conn, true_mean, trials, seed, epsilon=1.0) -> float:
+    eng = _engine(tmp_path, conn, total_epsilon=float(trials) * epsilon + 1.0, seed=seed)
+    hits = 0
+    for _ in range(trials):
+        res = eng.answer(AvgQuery(column="age"), epsilon=epsilon)
+        assert isinstance(res, DPResult)
+        if res.low <= true_mean <= res.high:
+            hits += 1
+    return hits / trials
+
+
 def test_avg_ci_coverage_is_about_95_percent(tmp_path, census_conn) -> None:
     s, c = census_conn.execute(
         "SELECT SUM(GREATEST(LEAST(age,90),17)), COUNT(*) FROM data"
     ).fetchone()
     true_mean = s / c
 
-    trials = 1500
-    eng = _engine(tmp_path, census_conn, total_epsilon=float(trials) + 1.0, seed=11)
-    hits = 0
-    for _ in range(trials):
-        res = eng.answer(AvgQuery(column="age"), epsilon=1.0)
-        assert isinstance(res, DPResult)
-        if res.low <= true_mean <= res.high:
-            hits += 1
+    # The band is deliberately tighter than +/- 0.02. An AVG interval that propagates only
+    # the SUM's noise covers 93.9% here, not 95%, and a band that wide waves it through.
+    trials = 4000
+    coverage = _measure_coverage(tmp_path, census_conn, true_mean, trials, seed=11)
+    assert 0.940 <= coverage <= 0.960, f"coverage {coverage} off 0.95"
 
-    coverage = hits / trials
+
+def _top_of_range_conn():
+    """A column whose mean sits just under its declared range maximum.
+
+    The AVG error is (N_s - avg*N_c)/C, so the count term's scale relative to the sum
+    term's is mean / max(|L|,|U|). On the census that ratio is ~0.43 and dropping the
+    count term costs about a point of coverage; here it is ~0.98, which costs seven. Same
+    defect, sized so a few thousand trials resolve it beyond argument.
+    """
+    import duckdb
+
+    conn = duckdb.connect()
+    conn.execute(
+        "CREATE TABLE data AS "
+        "SELECT 87 + (i % 3) AS age FROM generate_series(1, 4000) AS t(i)"
+    )
+    return conn
+
+
+def test_avg_ci_coverage_holds_when_the_mean_sits_near_the_range_max(tmp_path) -> None:
+    conn = _top_of_range_conn()
+    s, c = conn.execute("SELECT SUM(GREATEST(LEAST(age,90),17)), COUNT(*) FROM data").fetchone()
+    true_mean = s / c
+
+    trials = 1500
+    coverage = _measure_coverage(tmp_path, conn, true_mean, trials, seed=5)
     assert 0.93 <= coverage <= 0.97, f"coverage {coverage} off 0.95"
 
 

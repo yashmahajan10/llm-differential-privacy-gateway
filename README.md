@@ -318,6 +318,24 @@ It **is not** a production privacy product, a substitute for a vetted DP library
 
 ---
 
+## Related work
+
+Where this sits among the tools a privacy engineer would actually reach for, and what it deliberately does differently.
+
+**DP libraries.** [OpenDP](https://opendp.org/), [Google's differential-privacy libraries](https://github.com/google/differential-privacy), [IBM's diffprivlib](https://github.com/IBM/differential-privacy-library), and [Tumult Analytics](https://github.com/opendp/tumult-analytics) (which powered U.S. Census Bureau, Wikimedia, and IRS releases before its team joined LinkedIn in 2025 and the library moved into the OpenDP organization) are vetted implementations of the mechanisms themselves, written for a trusted analyst to call from their own code. This project hand-rolls its mechanism instead, so that every line of the privacy-critical path stays small, legible, and testable in one repo — and then [cross-checks it against OpenDP](#cross-checked-against-opendp), precisely because a hand-rolled mechanism means nothing without an external referee. For a real deployment the advice above stands: use a vetted library.
+
+**DP query engines.** [PINQ](https://www.microsoft.com/en-us/research/publication/privacy-integrated-queries/) (McSherry, 2009) established the architecture this project inherits: an untrusted analyst issues queries through a trusted layer that guarantees differential privacy no matter what is asked. Its production descendants answer SQL under DP: [smartnoise-sql](https://github.com/opendp/smartnoise-sdk), [Uber's archived elastic-sensitivity rewriter](https://github.com/uber-archive/sql-differential-privacy), and [Wilson et al.'s differentially private SQL](https://petsymposium.org/popets/2020/popets-2020-0025.php), shipped today as [BigQuery differential privacy](https://docs.cloud.google.com/bigquery/docs/differential-privacy). Two deliberate differences here. Those systems accept SQL and analyze or rewrite it; this gateway never accepts SQL at all — the agent submits a small constrained AST, because a query language small enough to enumerate is a trust boundary small enough to test exhaustively. And every one of them puts a human analyst at the keyboard; here the query author is an autonomous agent, and the threat model says so.
+
+**Natural-language database interfaces.** Text-to-SQL is a large and successful field, but privacy is not its subject: the generated SQL runs with whatever authority the database grants. Where safety is addressed, as in [SafeNLIDB](https://arxiv.org/abs/2511.06778) (AAAI 2026), it is alignment-based — train the model to reason about what is safe to answer — so the guarantee lives inside the model. This project takes the complementary position: assume the model cannot be made safe, and enforce the guarantee below it with mathematics that holds even when the model is adversarial.
+
+**Agent and MCP privacy tooling.** The emerging MCP-security stack addresses real risks — tool poisoning, prompt injection, exfiltration — with policy gateways, PII redaction and tokenization, and data-minimization patterns. Those controls govern what an agent can *see and send*. None of them bounds what a sequence of individually harmless *answers* cumulatively reveals, and that is the channel [the attack gallery](#the-headline-an-attack-gallery) exploits: a differencing attack leaks a salary through two aggregates a redaction proxy would happily pass. Differential privacy bounds exactly that channel, which makes it complementary to the rest of that stack rather than competition.
+
+**DP near LLMs, different problems.** DP-SGD (e.g. [Opacus](https://opacus.ai/)) protects training examples inside model weights; DP in-context learning, DP synthetic text, and DP-RAG protect prompts and retrieval corpora; local DP (Apple's and Google's telemetry) noises data on-device before it is ever collected. This project is the older, central-model setting those all descend from: a trusted curator, an untrusted questioner, and a budget between them.
+
+**The claim, stated carefully.** There is no new differential-privacy mathematics in this repository. The contribution is the combination, and the evidence: an open, attack-validated artifact that puts agentic natural-language access in front of a DP aggregate backend under an explicit untrusted-model threat model. As far as I can find, no other open MCP server enforces differential privacy with a persisted budget beneath an untrusted agent. If you know of one, open an issue — I would genuinely like to compare notes.
+
+---
+
 ## Repository layout
 
 ```

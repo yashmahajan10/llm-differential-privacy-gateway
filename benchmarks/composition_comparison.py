@@ -1,17 +1,21 @@
 """Composition comparison: how many queries a fixed (epsilon, delta) budget buys under
-pure-epsilon sequential composition versus the v2 hybrid zCDP accounting.
+pure-epsilon sequential composition, advanced composition, and the v2 hybrid zCDP
+accounting.
 
-The same pure-epsilon Laplace releases, accounted two ways. Swapping only the
+The same pure-epsilon Laplace releases, accounted three ways. Swapping only the
 composition rule (the engine and validation layer are untouched) is what turns v1's
 conservative sum-of-epsilon into the tighter (epsilon, delta) accounting, and these
-figures show what that buys. Three views:
+figures show what that buys. Advanced composition is the comparison for a deployment
+already spending delta; at eps_q = 0.05 the three admit 100, 268, and 308 queries.
+Three views:
 
   1. composition_spend_vs_queries.png -- cumulative privacy spend against the number of
      queries at the default per-query epsilon, with the budget-exhausted line and each
      rule's refusal point.
   2. composition_capacity_vs_epsilon.png -- queries admitted against per-query epsilon,
      which exposes the break-even: above it pure summation is tighter, below it zCDP is,
-     and the hybrid follows the upper envelope so it is never worse than v1.
+     and the hybrid follows the upper envelope of all three rules, so it is never worse
+     than any of them.
   3. composition_capacity_vs_delta.png -- queries admitted against delta at the default
      per-query epsilon, showing the cost of a stricter delta (capacity falls as
      sqrt(ln(1/delta))) and that it never drops below the pure-epsilon floor.
@@ -57,6 +61,7 @@ EPS_Q = 0.05
 _PURE_COLOR = "#c1443c"
 _ZCDP_COLOR = "#3b6fb0"
 _HYBRID_COLOR = "#1a7f45"
+_ADVANCED_COLOR = "#7a5cc4"
 
 
 def _epsilon_at_delta(rho: np.ndarray, delta: float) -> np.ndarray:
@@ -64,8 +69,27 @@ def _epsilon_at_delta(rho: np.ndarray, delta: float) -> np.ndarray:
     return rho + 2.0 * np.sqrt(rho * np.log(1.0 / delta))
 
 
+def _epsilon_advanced(k, delta: float, eps_q: float):
+    """Advanced composition (Dwork-Rothblum-Vadhan; Dwork & Roth Thm 3.20).
+
+    k-fold composition of eps_q-DP releases is (eps, delta)-DP with
+        eps = sqrt(2*k*ln(1/delta))*eps_q + k*eps_q*(exp(eps_q) - 1).
+    Each release here is pure eps_q-DP, so its own delta is 0 and the whole delta
+    budget is available as the composition's slack.
+    """
+    return np.sqrt(2.0 * k * np.log(1.0 / delta)) * eps_q + k * eps_q * (np.exp(eps_q) - 1.0)
+
+
 def _k_pure(total_epsilon: float, eps_q: float) -> float:
     return total_epsilon / eps_q
+
+
+def _k_advanced(total_epsilon: float, delta: float, eps_q: float) -> float:
+    """Invert _epsilon_advanced for k: a quadratic in sqrt(k)."""
+    a = eps_q * (np.exp(eps_q) - 1.0)
+    b = np.sqrt(2.0 * np.log(1.0 / delta)) * eps_q
+    sqrt_k = (-b + np.sqrt(b * b + 4.0 * a * total_epsilon)) / (2.0 * a)
+    return sqrt_k ** 2
 
 
 def _k_zcdp(total_epsilon: float, delta: float, eps_q: float) -> float:
@@ -107,7 +131,10 @@ def _print_table() -> None:
     print(f"Capacity at epsilon_total = {EPSILON_TOTAL}, delta = {DELTA:g}")
     print(f"  rho_cap = {rho_cap(EPSILON_TOTAL, DELTA):.6f}")
     print(f"  break-even per-query epsilon = {_break_even_eps_q(EPSILON_TOTAL, DELTA):.4f}\n")
-    header = f"{'eps_q':>7} | {'k_pure':>7} | {'k_zcdp':>7} | {'k_hybrid':>9}"
+    header = (
+        f"{'eps_q':>7} | {'k_pure':>7} | {'k_adv':>7} | {'k_zcdp':>7} | "
+        f"{'k_hybrid':>9} | {'vs best baseline':>17}"
+    )
     print(header)
     print("-" * len(header))
     for eps_q in (0.25, 0.10, 0.05, 0.025):
@@ -115,8 +142,12 @@ def _print_table() -> None:
         k_pure = _enforced_capacity(PureEpsilonSequential(), EPSILON_TOTAL, DELTA, eps_q, ceiling)
         k_hybrid = _enforced_capacity(HybridZCDPComposition(), EPSILON_TOTAL, DELTA, eps_q, ceiling)
         k_zcdp = int(_k_zcdp(EPSILON_TOTAL, DELTA, eps_q))
-        print(f"{eps_q:>7} | {k_pure:>7} | {k_zcdp:>7} | {k_hybrid:>9}")
-    print()
+        k_adv = int(_k_advanced(EPSILON_TOTAL, DELTA, eps_q))
+        best = max(k_pure, k_adv)
+        print(f"{eps_q:>7} | {k_pure:>7} | {k_adv:>7} | {k_zcdp:>7} | {k_hybrid:>9} | "
+              f"{k_hybrid / best:>16.2f}x")
+    print("\n  k_adv is advanced composition (DRV). The last column measures the hybrid")
+    print("  against max(pure, advanced); against pure alone it is 3.1x at eps_q = 0.05.\n")
 
 
 # --- figures --------------------------------------------------------------------------
@@ -132,8 +163,12 @@ def _plot_spend_vs_queries(plt) -> None:
     spend_zcdp = _epsilon_at_delta(rho, DELTA)
     spend_hybrid = np.minimum(spend_pure, spend_zcdp)
 
+    spend_adv = _epsilon_advanced(k, DELTA, EPS_Q)
+
     fig, ax = plt.subplots(figsize=(9.5, 5.6))
     ax.plot(k, spend_pure, color=_PURE_COLOR, lw=2.0, label="pure-epsilon sequential (v1)")
+    ax.plot(k, spend_adv, color=_ADVANCED_COLOR, lw=2.0, ls=(0, (1, 1.6)),
+            label="advanced composition (DRV)")
     ax.plot(k, spend_zcdp, color=_ZCDP_COLOR, lw=2.0, label="zCDP accounting")
     ax.plot(k, spend_hybrid, color=_HYBRID_COLOR, lw=2.6, ls=(0, (5, 2)),
             label="hybrid min(pure, zCDP) (v2)")
@@ -142,12 +177,16 @@ def _plot_spend_vs_queries(plt) -> None:
     ax.text(2, EPSILON_TOTAL + 0.08, f"budget exhausted (epsilon_total = {EPSILON_TOTAL:g})",
             color="#444444", fontsize=9, va="bottom")
 
-    for x, color, label in (
-        (k_pure, _PURE_COLOR, f"pure refuses\nat {k_pure} queries"),
-        (k_hybrid, _HYBRID_COLOR, f"hybrid refuses\nat {k_hybrid} queries"),
+    k_adv = int(_k_advanced(EPSILON_TOTAL, DELTA, EPS_Q))
+    # Staggered y offsets: at eps_q = 0.05 the advanced and hybrid refusal points are only
+    # 40 queries apart, so labels at a common height overlap.
+    for x, color, dy, label in (
+        (k_pure, _PURE_COLOR, 1.6, f"pure refuses\nat {k_pure} queries"),
+        (k_adv, _ADVANCED_COLOR, 3.1, f"advanced refuses\nat {k_adv} queries"),
+        (k_hybrid, _HYBRID_COLOR, 1.6, f"hybrid refuses\nat {k_hybrid} queries"),
     ):
         ax.axvline(x, color=color, lw=1.0, ls="--", alpha=0.7)
-        ax.annotate(label, xy=(x, EPSILON_TOTAL), xytext=(x - 6, EPSILON_TOTAL - 1.6),
+        ax.annotate(label, xy=(x, EPSILON_TOTAL), xytext=(x - 6, EPSILON_TOTAL - dy),
                     color=color, fontsize=9, ha="right",
                     arrowprops=dict(arrowstyle="-", color=color, lw=0.8, alpha=0.7))
 
@@ -155,24 +194,29 @@ def _plot_spend_vs_queries(plt) -> None:
     ax.set_ylim(0, EPSILON_TOTAL * 1.25)
     ax.set_xlabel(f"number of queries (identical Laplace releases at epsilon_q = {EPS_Q:g})")
     ax.set_ylabel("cumulative privacy spend  (epsilon at delta = 1e-6)")
-    ax.set_title(f"Stretching one privacy budget at epsilon_q = {EPS_Q:g}: v1 refuses after "
-                 f"{k_pure} queries, the v2 hybrid rule after {k_hybrid}")
+    ax.set_title(f"One privacy budget at epsilon_q = {EPS_Q:g}\n{k_pure} queries under pure "
+                 f"summation, {k_adv} under advanced composition, {k_hybrid} under the "
+                 f"v2 hybrid", fontsize=11)
     ax.legend(loc="lower right", framealpha=0.95)
     ax.grid(True, alpha=0.25)
     _save(fig, plt, "composition_spend_vs_queries.png")
-    print(f"[spend vs queries] pure refuses at {k_pure}, hybrid at {k_hybrid} "
-          f"({k_hybrid / k_pure:.1f}x)")
+    print(f"[spend vs queries] pure refuses at {k_pure}, advanced at {k_adv}, "
+          f"hybrid at {k_hybrid} ({k_hybrid / k_pure:.1f}x pure, "
+          f"{k_hybrid / k_adv:.2f}x advanced)")
 
 
 def _plot_capacity_vs_epsilon(plt) -> None:
     eps_q = np.linspace(0.02, 0.5, 400)
     k_pure = _k_pure(EPSILON_TOTAL, eps_q)
     k_zcdp = _k_zcdp(EPSILON_TOTAL, DELTA, eps_q)
+    k_adv = _k_advanced(EPSILON_TOTAL, DELTA, eps_q)
     k_hybrid = np.maximum(k_pure, k_zcdp)
     be = _break_even_eps_q(EPSILON_TOTAL, DELTA)
 
     fig, ax = plt.subplots(figsize=(9.5, 5.6))
     ax.plot(eps_q, k_pure, color=_PURE_COLOR, lw=2.0, label="pure-epsilon sequential (v1)")
+    ax.plot(eps_q, k_adv, color=_ADVANCED_COLOR, lw=2.0, ls=(0, (1, 1.6)),
+            label="advanced composition (DRV)")
     ax.plot(eps_q, k_zcdp, color=_ZCDP_COLOR, lw=2.0, label="zCDP accounting")
     ax.plot(eps_q, k_hybrid, color=_HYBRID_COLOR, lw=2.6, ls=(0, (5, 2)),
             label="hybrid = max(pure, zCDP) (v2)")
@@ -189,12 +233,17 @@ def _plot_capacity_vs_epsilon(plt) -> None:
     ax.set_xlim(0.02, 0.5)
     ax.set_xlabel("per-query epsilon")
     ax.set_ylabel("queries admitted before refusal  (log scale)")
-    ax.set_title("Queries allowed vs per-query epsilon: the hybrid rule takes whichever "
-                 "of pure and zCDP allows more")
+    ax.set_title("Queries allowed vs per-query epsilon: the hybrid never falls below "
+                 "pure, advanced, or zCDP", fontsize=11)
     ax.legend(loc="upper right", framealpha=0.95)
     ax.grid(True, which="both", alpha=0.25)
     _save(fig, plt, "composition_capacity_vs_epsilon.png")
-    print(f"[capacity vs epsilon] break-even epsilon_q = {be:.4f}")
+    # zCDP dominates advanced composition across this whole range, and where advanced
+    # beats zCDP it does not beat pure either -- so max(pure, zCDP) is already the
+    # envelope of all three, and the accountant needs no advanced-composition branch.
+    envelope_gap = float(np.max(np.maximum(k_pure, k_adv) - k_hybrid))
+    print(f"[capacity vs epsilon] break-even epsilon_q = {be:.4f}; "
+          f"max amount any baseline beats the hybrid by = {envelope_gap:.2f} queries")
 
 
 def _plot_capacity_vs_delta(plt) -> None:

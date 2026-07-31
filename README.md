@@ -16,7 +16,7 @@
 
 - **Working attacks, not claims.** Three classic privacy attacks (differencing, membership inference, and singling-out by re-identification) run against the system's own engine. Each is shown succeeding with privacy off, defeated with privacy on, and regression-tested in CI so the defense cannot quietly rot.
 - **Independently verified math.** The hand-rolled noise mechanism matches [OpenDP](https://opendp.org/), the industry reference implementation, in all 35 noise-scale checks to within 1e-9, and 500,000-sample distribution tests pass with a positive control proving the test can fail.
-- **3× the utility from better accounting.** Hybrid zCDP composition admits 308 queries where naive budget accounting stops at 100: the same privacy guarantee, three times the questions.
+- **More questions from tighter accounting.** At the deployment's per-query ε, hybrid zCDP composition admits **308** queries against the same budget, against 268 under advanced composition and 100 under naive sum-of-ε. The guarantee is (ε, δ)-DP rather than pure ε.
 - **Built for AI agents.** Runs as an MCP server for Claude Desktop. The connecting agent is untrusted by design, and every privacy property is enforced below it.
 - **A small, deterministic trust boundary.** The LLM proposes queries; a boring, fully tested validation layer disposes. Nothing the model outputs can widen its own authority.
 - **Stack:** Python · DuckDB · FastAPI · Streamlit · MCP SDK · Docker · GitHub Actions, with a 250+ test suite in CI.
@@ -145,7 +145,7 @@ Each answer is produced by the pure-ε Laplace mechanism, with calibrated noise 
 
 ![Cumulative privacy spend against number of queries under pure, zCDP, and hybrid accounting](benchmarks/out/composition_spend_vs_queries.png)
 
-At the default ε_q = 0.05 against the same (ε = 5, δ = 10⁻⁶) budget, plain sum-of-ε accounting refuses after 100 queries; the hybrid answers **308** before refusing, the same guarantee for three times the questions. The gain grows as the per-query ε shrinks, and above the break-even it degrades cleanly: the hybrid falls back to the pure-ε capacity rather than dropping below it. Regenerate this, the break-even, and the δ-sensitivity views with `python benchmarks/composition_comparison.py`.
+At the default ε_q = 0.05 against the same (ε = 5, δ = 10⁻⁶) budget, plain sum-of-ε accounting refuses after 100 queries, advanced composition after 268, and the hybrid answers **308** — 15% above advanced, 3× above pure. The hybrid tracks the upper envelope of all three rules across the ε_q range; above the break-even it falls back to the pure-ε capacity rather than dropping below it. Regenerate this, the break-even, and the δ-sensitivity views with `python benchmarks/composition_comparison.py`.
 
 The cost is worth stating just as clearly: the headline guarantee is **(ε, δ)-differential privacy, which is strictly weaker than pure ε-DP.** With probability at most δ the ε bound is allowed to fail. δ is not extra noise; it is failure mass. So it is derived from the dataset rather than hard-coded: δ = min(10⁻⁶, 1/(30·n)), at least 30× below 1/n for any served dataset (the same proportional margin the 2020 US Census production system chose), which for the bundled Adult set (n = 32,561) gives 10⁻⁶. A user whose pure-ε ledger never crosses the budget also keeps the full pure ε-DP guarantee. `DESIGN.md` sections 3 and 5.4 give the math, the break-even, and the trade in full.
 

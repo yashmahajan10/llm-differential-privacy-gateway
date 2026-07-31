@@ -3,10 +3,11 @@ message: "If you use this software or its ideas, please cite it as below."
 title: "Noisegate: a differential-privacy gateway for untrusted AI agents"
 abstract: >-
   A differential-privacy analytics gateway that lets an untrusted LLM agent query
-  sensitive data with a formal guarantee that no individual's record can leak, even if the
-  agent is adversarial. Enforcement (allowlisting, clamping, Laplace noise, and a persisted
-  privacy budget) lives in trusted code below the model, and the guarantee is validated by
-  a runnable attack gallery.
+  sensitive data under a formal, budgeted limit on what any one individual's record can
+  reveal, even if the agent is adversarial. Every release is epsilon-DP Laplace, composed
+  under a persisted (epsilon_total, delta) budget per identity. Enforcement (allowlisting,
+  clamping, noise, and the budget) lives in trusted code below the model, and the
+  guarantee is validated by a runnable attack gallery.
 type: software
 authors:
   - family-names: Mahajan

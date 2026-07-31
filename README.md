@@ -4,7 +4,7 @@
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](pyproject.toml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**Give an AI agent query access to sensitive data, with a mathematical guarantee that no individual's record can leak — even if the agent is wrong, manipulated, or adversarial.**
+**An AI agent that can study sensitive data without being able to single anyone out. The limit is mathematical, it's enforced in code the agent can't reach, and the repo ships the attacks that try to break it.**
 
 <p align="center">
   <img src="docs/assets/demo.gif" height="600" alt="A Claude Desktop chat against the gateway: an AI agent gets honest noise-injected charts, is told the model itself cannot disable the noise, drains a tiny privacy budget until the gate refuses, has a too-narrow census query rejected at the trust boundary, and ends on a clean 16-bar histogram usable at scale">
@@ -14,7 +14,7 @@
 
 ## At a glance
 
-- **Working attacks, not claims.** Three classic privacy attacks — differencing, membership inference, and singling out by re-identification — run against the system's own engine. Each one is shown succeeding with privacy off, defeated with privacy on, and pinned in CI so the defense cannot quietly rot.
+- **Runnable attacks, pinned in CI.** Three classic privacy attacks — differencing, membership inference, and singling out by re-identification — run against the system's own engine. Each one is shown succeeding with privacy off, defeated with privacy on, and checked on every build so the defense cannot quietly rot.
 - **Independently verified math.** The noise mechanism is built from scratch, and it matches [OpenDP](https://opendp.org/), the industry reference implementation, in all 35 noise-scale checks to within 1e-9.
 - **More questions from tighter accounting.** At the deployment's per-query ε, hybrid zCDP composition admits **308** queries against the same budget, against 268 under advanced composition and 100 under naive sum-of-ε. The guarantee is (ε, δ)-DP rather than pure ε.
 - **Built for AI agents.** Runs as an MCP server for Claude Desktop. The connecting agent is untrusted by design, and every privacy property is enforced below it.
@@ -22,7 +22,7 @@
 
 ---
 
-You ask questions about a sensitive dataset in plain English. An LLM compiles each question into a small, constrained query. A differential-privacy engine executes it under a tracked privacy budget and returns a deliberately *noisy* answer with a stated confidence interval. The name fits. Like [its audio namesake](https://en.wikipedia.org/wiki/Noise_gate), the gateway keeps every signal below a set threshold under the noise floor: any one individual's contribution is drowned out, while population-scale signals pass through nearly untouched. No individual record can be reconstructed from the answers, no matter what is asked or how cleverly it is phrased.
+You ask questions about a sensitive dataset in plain English. An LLM compiles each question into a small, constrained query. A differential-privacy engine executes it under a tracked privacy budget and returns a deliberately *noisy* answer with a stated confidence interval. Like [its audio namesake](https://en.wikipedia.org/wiki/Noise_gate), the gateway keeps every signal below a set threshold under the noise floor: any one individual's contribution is drowned out, while signal at the scale of the whole dataset passes through nearly untouched.
 
 The interesting part isn't that an LLM can write queries. It's that **the privacy guarantee does not depend on the LLM being trustworthy.** The model is a convenience that proposes a query. It enforces nothing. Every privacy property is enforced downstream, by components that would behave the same way if a human typed the query by hand. This is the trust-boundary discipline you'd apply to any untrusted input in a production system, applied here to an AI agent.
 
@@ -90,7 +90,7 @@ As ε shrinks (stronger privacy), the attacker's success collapses toward a coin
 
 ### Attack 3 — Singling out by re-identification
 
-Latanya Sweeney showed in 2002 that ZIP code + birth date + sex uniquely identify roughly 87% of Americans. You do not need someone's name to find them in a dataset; a few innocuous attributes will do. The gallery's third attack (`attacks/patients_alice.py`) reproduces that structure on 20 synthetic patients: sex and age alone narrow the cohort to exactly one person, Alice, the only woman over 64.
+Latanya Sweeney showed in 2002 that ZIP code + birth date + sex uniquely identify roughly 87% of Americans (a later replication on newer census data put it closer to 63%). You do not need someone's name to find them in a dataset; a few innocuous attributes will do. The gallery's third attack (`attacks/patients_alice.py`) reproduces that structure on 20 synthetic patients: sex and age alone narrow the cohort to exactly one person, Alice, the only woman over 64.
 
 With privacy off, subtracting two perfectly ordinary demographic histograms recovers Alice's diagnosis exactly. No outlier value is required; being *re-identifiable* is enough, which makes this the strongest attack in the gallery. With privacy on, three independent defenses end it: the filter guard rejects the obvious narrow query outright (spending nothing); calibrated noise drowns the two-query subtraction (signal-to-noise ≈ 0.13, so the recovered "diagnosis" is essentially a random draw); and the budget refuses the averaging escalation long before it could work (~256 repetitions needed, 10 affordable). This is the attack the demo GIF at the top of this page, and the [Claude Desktop walkthrough](./docs/CLAUDE_DESKTOP.md), replay live. Outcomes are regression-tested in `tests/test_attack_patients.py`.
 
@@ -177,7 +177,7 @@ It **is not** a production privacy product, a substitute for a vetted DP library
 
 Both the MCP server and the HTTP demo serve a **single local principal** who owns the machine, and that principal can rotate the epoch or delete the budget file to start fresh. So the "an external party burns budget and cannot get it back" property is *demonstrated in mechanism, not enforced against a remote adversary*. Closing that gap needs the verified-identity (OAuth) and multi-tenant split still on the roadmap. The noise sampler also has a known floating-point side channel (Mironov 2012, covered in [`DESIGN.md`](./DESIGN.md) section 5.5). **Do not** point either surface at real regulated data, or treat it as a substitute for a vetted DP library where an untrusted party can authenticate.
 
-The bundled dataset is the public **UCI Adult / Census Income** dataset, the standard benchmark in the differential privacy literature, so the attack-vs-ε results here are directly comparable to published work. It contains no private data to begin with, so the repository is safe to publish. The privacy machinery is demonstrated *as if* the records were sensitive.
+The bundled dataset is the public **UCI Adult / Census Income** dataset, the standard benchmark in the differential privacy literature, so the attack-vs-ε results here are directly comparable to published work. It is already public, so the repository is safe to publish. The privacy machinery is demonstrated *as if* the records were sensitive.
 
 ---
 
@@ -205,6 +205,15 @@ Where this sits among the existing tools, and what it deliberately does differen
 </details>
 
 ---
+
+## Documentation
+
+- [`DESIGN.md`](./DESIGN.md) — architecture, threat model, the sensitivity and noise math, the budget design
+- [`SETUP.md`](./SETUP.md) — local setup, running the tests, configuration knobs
+- [`docs/CLAUDE_DESKTOP.md`](./docs/CLAUDE_DESKTOP.md) — connecting an agent, and a reproducible attack session
+- [`benchmarks/RESULTS.md`](./benchmarks/RESULTS.md) — measured latency on both surfaces, and the composition-capacity tables
+- [`SECURITY.md`](./SECURITY.md) — the disclosed limitations, and how to report anything else
+- [`CHANGELOG.md`](./CHANGELOG.md) — release history
 
 ## Repository layout
 

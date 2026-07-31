@@ -7,9 +7,9 @@ aims to adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [1.0.0] - 2026-07-23
 
 First public release: a differential-privacy gateway that lets an untrusted LLM
-agent query sensitive data with a formal guarantee that no individual's record can
-leak, even if the agent is adversarial. Enforcement lives in trusted code below the
-model.
+agent query sensitive data under a formal, budgeted limit on what any one
+individual's record can reveal, even if the agent is adversarial. Enforcement
+lives in trusted code below the model.
 
 ### Privacy engine
 - Hand-rolled Laplace mechanism with a cryptographically sourced (unseeded)

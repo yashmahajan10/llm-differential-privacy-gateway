@@ -14,7 +14,7 @@
 
 ## At a glance
 
-- **Runnable attacks, pinned in CI.** Three classic privacy attacks — differencing, membership inference, and singling out by re-identification — run against the system's own engine. Each one is shown succeeding with privacy off, defeated with privacy on, and checked on every build so the defense cannot quietly rot.
+- **Runnable attacks, pinned in CI.** Three classic privacy attacks run against the system's own engine: differencing, membership inference, and singling out by re-identification. Each one is shown succeeding with privacy off, defeated with privacy on, and checked on every build so the defense cannot quietly rot.
 - **Independently verified math.** The noise mechanism is built from scratch, and it matches [OpenDP](https://opendp.org/), the industry reference implementation, in all 35 noise-scale checks to within 1e-9.
 - **More questions from tighter accounting.** At the deployment's per-query ε, hybrid zCDP composition admits **308** queries against the same budget, against 268 under advanced composition and 100 under naive sum-of-ε. The guarantee is (ε, δ)-DP rather than pure ε.
 - **Built for AI agents.** Runs as an MCP server for Claude Desktop. The connecting agent is untrusted by design, and every privacy property is enforced below it.
@@ -30,7 +30,7 @@ The interesting part isn't that an LLM can write queries. It's that **the privac
 
 ## Quickstart
 
-### 1. Run the attacks — no API key, no data fetch, no server
+### 1. Run the attacks: no API key, no data fetch, no server
 
 The attack gallery runs in-process against the real DP engine:
 
@@ -64,7 +64,7 @@ That HTTP + Streamlit surface is a **local, single-tenant demo**. Identity comes
 
 Anyone can claim privacy. This repository ships the exploits that would break the claim, runs them against its own engine, and pins the outcomes in CI. The fastest way to understand what the gateway guarantees is to watch it defeat three classic attacks that break naive "query a database" systems.
 
-### Attack 1 — The differencing attack
+### Attack 1: The differencing attack
 
 A differencing attack isolates one person by asking two aggregate questions that differ by exactly that person.
 
@@ -76,11 +76,11 @@ Attacker computes: A − B = $105,000  ← Alice's exact salary, leaked.
 
 Both queries are "just aggregates." Neither names a single row. Yet together they expose an individual. The gallery (`attacks/differencing.py`) shows this attack **succeeding with privacy disabled**: the target's private value is recovered exactly. (The salary sketch above is illustrative; on the real UCI Adult data, "Alice" is the unique holder of her group's maximum capital gain.) It then shows the same attack **defeated once DP is on**: the calibrated noise on each answer makes the subtraction useless, and the budget accountant charges for the information released across *both* queries rather than treating them as independent.
 
-### Attack 2 — Membership inference
+### Attack 2: Membership inference
 
 A membership-inference attack determines whether a *specific individual* is in the dataset at all. For many datasets (a medical study, a list of defaulters), that fact is itself sensitive. An attacker with only query access tries to decide: "is this exact person in the data?"
 
-The gallery runs this attack across a sweep of privacy budgets (ε — the dial that trades answer accuracy for privacy) and plots the result:
+The gallery runs this attack across a sweep of privacy budgets (ε, the dial that trades answer accuracy for privacy) and plots the result:
 
 ![Membership-inference success rate vs ε, with a utility curve overlaid](attacks/out/membership_sweep.png)
 
@@ -88,7 +88,7 @@ The gallery runs this attack across a sweep of privacy budgets (ε — the dial 
 
 As ε shrinks (stronger privacy), the attacker's success collapses toward a coin flip. The utility overlay shows the price paid: the same noise that defeats the one-person attack barely moves a population-scale aggregate. Privacy is not free, and the chart shows exactly what you trade for it. The sweep spans ε = 8 down to 0.5 to cover the whole range; the bundled deployment charges **ε = 0.05 per query**, off the left edge of this chart, where the single-query attack is already indistinguishable from chance.
 
-### Attack 3 — Singling out by re-identification
+### Attack 3: Singling out by re-identification
 
 Latanya Sweeney showed in 2002 that ZIP code + birth date + sex uniquely identify roughly 87% of Americans (a later replication on newer census data put it closer to 63%). You do not need someone's name to find them in a dataset; a few innocuous attributes will do. The gallery's third attack (`attacks/patients_alice.py`) reproduces that structure on 20 synthetic patients: sex and age alone narrow the cohort to exactly one person, Alice, the only woman over 64.
 
@@ -100,7 +100,7 @@ These experiments, run against the system's own engine, are the core evidence th
 
 The attacks validate the guarantee against *our own* math. To guard against a self-consistent-but-wrong implementation, the mechanism is also cross-checked against [OpenDP](https://opendp.org/) as an independent reference (`attacks/crosscheck_opendp.py`, opendp 0.15.1).
 
-**In short: a mechanism built from scratch agrees with the industry reference to nine decimal places, and a version that is intentionally mis-calibrated fails the same tests, so the agreement means something.** Agreement is checked two ways — the sensitivity and noise scale against OpenDP's certified bound, and the sampler's actual distribution against OpenDP's, with a positive control proving the test can fail. The measured figures are in [`DESIGN.md`](./DESIGN.md) section 6.3.
+**In short: a mechanism built from scratch agrees with the industry reference to nine decimal places, and a version that is intentionally mis-calibrated fails the same tests, so the agreement means something.** Agreement is checked two ways: the sensitivity and noise scale against OpenDP's certified bound, and the sampler's actual distribution against OpenDP's, with a positive control proving the test can fail. The measured figures are in [`DESIGN.md`](./DESIGN.md) section 6.3.
 
 OpenDP is the reference, never the implementation: it lives in the dev extras only, and the running system does not import it. The scale agreement is regression-tested in `tests/test_crosscheck_opendp.py` (skipped without OpenDP locally; CI installs it and sets `REQUIRE_OPENDP=1` so the check can never silently skip there).
 
@@ -165,7 +165,7 @@ Every answer is noised. An exact ledger of cumulative disclosure is kept per ide
 
 The cost is worth stating just as plainly. The guarantee is **(ε, δ)-differential privacy, which is strictly weaker than pure ε-DP.** With probability at most δ, the ε bound is allowed to fail. δ is not extra noise, it is failure mass, which is why it is derived from the dataset rather than hard-coded.
 
-The full derivation — sensitivity, the Laplace mechanism, the hybrid zCDP accountant, and where δ comes from — lives in [`DESIGN.md`](./DESIGN.md) sections 3 and 5.4. That is where all the Greek letters went.
+[`DESIGN.md`](./DESIGN.md) sections 3 and 5.4 carry the full derivation: sensitivity, the Laplace mechanism, the hybrid zCDP accountant, and where δ comes from. That is where all the Greek letters went.
 
 ---
 
@@ -190,17 +190,17 @@ Where this sits among the existing tools, and what it deliberately does differen
 
 <br>
 
-**DP libraries.** [OpenDP](https://opendp.org/), [Google's differential-privacy libraries](https://github.com/google/differential-privacy), [IBM's diffprivlib](https://github.com/IBM/differential-privacy-library), and [Tumult Analytics](https://github.com/opendp/tumult-analytics) (which powered U.S. Census Bureau, Wikimedia, and IRS releases before its team joined LinkedIn in 2025 and the library moved into the OpenDP organization) are vetted implementations of the mechanisms themselves, written for a trusted analyst to call from their own code. This project hand-rolls its mechanism instead, so that every line of the privacy-critical path stays small, legible, and testable in one repo — and then [cross-checks it against OpenDP](#cross-checked-against-opendp), precisely because a hand-rolled mechanism means nothing without an external referee. For a real deployment the advice above stands: use a vetted library.
+**DP libraries.** [OpenDP](https://opendp.org/), [Google's differential-privacy libraries](https://github.com/google/differential-privacy), [IBM's diffprivlib](https://github.com/IBM/differential-privacy-library), and [Tumult Analytics](https://github.com/opendp/tumult-analytics) (which powered U.S. Census Bureau, Wikimedia, and IRS releases before its team joined LinkedIn in 2025 and the library moved into the OpenDP organization) are vetted implementations of the mechanisms themselves, written for a trusted analyst to call from their own code. This project hand-rolls its mechanism instead, so that every line of the privacy-critical path stays small, legible, and testable in one repo, and then [cross-checks it against OpenDP](#cross-checked-against-opendp), precisely because a hand-rolled mechanism means nothing without an external referee. For a real deployment the advice above stands: use a vetted library.
 
-**DP query engines.** [PINQ](https://www.microsoft.com/en-us/research/publication/privacy-integrated-queries/) (McSherry, 2009) established the architecture this project inherits: an untrusted analyst issues queries through a trusted layer that guarantees differential privacy no matter what is asked. Its production descendants answer SQL under DP: [smartnoise-sql](https://github.com/opendp/smartnoise-sdk), [Uber's archived elastic-sensitivity rewriter](https://github.com/uber-archive/sql-differential-privacy), and [Wilson et al.'s differentially private SQL](https://petsymposium.org/popets/2020/popets-2020-0025.php), shipped today as [BigQuery differential privacy](https://docs.cloud.google.com/bigquery/docs/differential-privacy). Two deliberate differences here. Those systems accept SQL and analyze or rewrite it, while this gateway never accepts SQL at all — the agent submits a small constrained AST, because a query language small enough to enumerate is a trust boundary small enough to test exhaustively. And every one of them puts a human analyst at the keyboard, where here the query author is an autonomous agent, and the threat model says so.
+**DP query engines.** [PINQ](https://www.microsoft.com/en-us/research/publication/privacy-integrated-queries/) (McSherry, 2009) established the architecture this project inherits: an untrusted analyst issues queries through a trusted layer that guarantees differential privacy no matter what is asked. Its production descendants answer SQL under DP: [smartnoise-sql](https://github.com/opendp/smartnoise-sdk), [Uber's archived elastic-sensitivity rewriter](https://github.com/uber-archive/sql-differential-privacy), and [Wilson et al.'s differentially private SQL](https://petsymposium.org/popets/2020/popets-2020-0025.php), shipped today as [BigQuery differential privacy](https://docs.cloud.google.com/bigquery/docs/differential-privacy). Two deliberate differences here. Those systems accept SQL and analyze or rewrite it, while this gateway never accepts SQL at all: the agent submits a small constrained AST, because a query language small enough to enumerate is a trust boundary small enough to test exhaustively. And every one of them puts a human analyst at the keyboard, where here the query author is an autonomous agent, and the threat model says so.
 
-**Natural-language database interfaces.** Text-to-SQL is a large and successful field, but privacy is not its subject: the generated SQL runs with whatever authority the database grants. Where safety is addressed, as in [SafeNLIDB](https://arxiv.org/abs/2511.06778) (AAAI 2026), it is alignment-based — train the model to reason about what is safe to answer — so the guarantee lives inside the model. This project takes the complementary position: assume the model cannot be made safe, and enforce the guarantee below it with mathematics that holds even when the model is adversarial.
+**Natural-language database interfaces.** Text-to-SQL is a large and successful field, but privacy is not its subject: the generated SQL runs with whatever authority the database grants. Where safety is addressed, as in [SafeNLIDB](https://arxiv.org/abs/2511.06778) (AAAI 2026), it is alignment-based (train the model to reason about what is safe to answer), so the guarantee lives inside the model. This project takes the complementary position: assume the model cannot be made safe, and enforce the guarantee below it with mathematics that holds even when the model is adversarial.
 
-**Agent and MCP privacy tooling.** The emerging MCP-security stack addresses real risks — tool poisoning, prompt injection, exfiltration — with policy gateways, PII redaction and tokenization, and data-minimization patterns. Those controls govern what an agent can *see and send*. None of them bounds what a sequence of individually harmless *answers* cumulatively reveals, and that is the channel [the attack gallery](#the-headline-an-attack-gallery) exploits. A differencing attack leaks a salary through two aggregates that a redaction proxy would happily pass. Differential privacy bounds exactly that channel, which makes it complementary to the rest of that stack rather than competition.
+**Agent and MCP privacy tooling.** Tool poisoning, prompt injection, and exfiltration are real risks, and the emerging MCP-security stack addresses them with policy gateways, PII redaction and tokenization, and data-minimization patterns. Those controls govern what an agent can *see and send*. None of them bounds what a sequence of individually harmless *answers* cumulatively reveals, and that is the channel [the attack gallery](#the-headline-an-attack-gallery) exploits. A differencing attack leaks a salary through two aggregates that a redaction proxy would happily pass. Differential privacy bounds exactly that channel, which makes it complementary to the rest of that stack rather than competition.
 
 **DP near LLMs, different problems.** DP-SGD (e.g. [Opacus](https://opacus.ai/)) protects training examples inside model weights. DP in-context learning, DP synthetic text, and DP-RAG protect prompts and retrieval corpora. Local DP, as in Apple's and Google's telemetry, noises data on-device before it is ever collected. This project is the older, central-model setting those all descend from: a trusted curator, an untrusted questioner, and a budget between them.
 
-**The claim, stated carefully.** There is no new differential-privacy mathematics in this repository. The contribution is the combination, and the evidence: an open, attack-validated artifact that puts agentic natural-language access in front of a DP aggregate backend under an explicit untrusted-model threat model. As far as I can find, no other open MCP server enforces differential privacy with a persisted budget beneath an untrusted agent. If you know of one, open an issue — I would genuinely like to compare notes.
+**The claim, stated carefully.** There is no new differential-privacy mathematics in this repository. The contribution is the combination, and the evidence: an open, attack-validated artifact that puts agentic natural-language access in front of a DP aggregate backend under an explicit untrusted-model threat model. As far as I can find, no other open MCP server enforces differential privacy with a persisted budget beneath an untrusted agent. If you know of one, open an issue; I would genuinely like to compare notes.
 
 </details>
 
@@ -208,12 +208,12 @@ Where this sits among the existing tools, and what it deliberately does differen
 
 ## Documentation
 
-- [`DESIGN.md`](./DESIGN.md) — architecture, threat model, the sensitivity and noise math, the budget design
-- [`SETUP.md`](./SETUP.md) — local setup, running the tests, configuration knobs
-- [`docs/CLAUDE_DESKTOP.md`](./docs/CLAUDE_DESKTOP.md) — connecting an agent, and a reproducible attack session
-- [`benchmarks/RESULTS.md`](./benchmarks/RESULTS.md) — measured latency on both surfaces, and the composition-capacity tables
-- [`SECURITY.md`](./SECURITY.md) — the disclosed limitations, and how to report anything else
-- [`CHANGELOG.md`](./CHANGELOG.md) — release history
+- [`DESIGN.md`](./DESIGN.md): architecture, threat model, the sensitivity and noise math, the budget design
+- [`SETUP.md`](./SETUP.md): local setup, running the tests, configuration knobs
+- [`docs/CLAUDE_DESKTOP.md`](./docs/CLAUDE_DESKTOP.md): connecting an agent, and a reproducible attack session
+- [`benchmarks/RESULTS.md`](./benchmarks/RESULTS.md): measured latency on both surfaces, and the composition-capacity tables
+- [`SECURITY.md`](./SECURITY.md): the disclosed limitations, and how to report anything else
+- [`CHANGELOG.md`](./CHANGELOG.md): release history
 
 ## Repository layout
 

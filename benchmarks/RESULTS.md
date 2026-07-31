@@ -4,7 +4,7 @@
 > compile call dominates; the MCP surface (the one Claude Desktop drives, and now the
 > primary one) has no in-gateway compile call and is measured separately.
 
-# Benchmark results — 2026-07-10
+# Benchmark results, 2026-07-10
 
 Setup: docker-compose deployment on localhost (macOS, colima), UCI Adult dataset
 (32,561 rows), Python 3.13. These numbers are the **HTTP `/query` + LLM** path.
@@ -28,7 +28,7 @@ Startup `load_census` (CSV → DuckDB): ~113 ms, paid once.
 | POST /query [histogram] | 1.43 ms | 1.71 ms |
 | SQLite store open+charge+close | 0.26 ms | 0.33 ms |
 | DuckDB clamped SUM alone | 0.31 ms | 0.34 ms |
-| Laplace noise draw alone | ~0.005 ms | — |
+| Laplace noise draw alone | ~0.005 ms | n/a |
 
 ## Compiler models (`bench_compiler_models.py`, 10-question battery)
 
@@ -68,7 +68,7 @@ never fired.
 
 ---
 
-# Composition accounting — 2026-07-13
+# Composition accounting, 2026-07-13
 
 Findings from `composition_comparison.py` for the v2 hybrid rule, plus a re-run of
 `bench_pipeline.py` to confirm the two-ledger store schema did not regress the charge
@@ -102,7 +102,7 @@ single-ledger baseline above.
 
 ---
 
-# MCP querying path — 2026-07-23
+# MCP querying path, 2026-07-23
 
 The sections above measure the **HTTP `/query` + LLM** surface, where ~99.9% of latency is
 the single Claude compile call. The MCP stdio server (the surface Claude Desktop drives,

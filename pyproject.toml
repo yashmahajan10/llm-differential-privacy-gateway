@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "noisegate"
+name = "noisegate-dp"
 version = "1.0.0"
 description = "Natural-language analytics over sensitive data, behind a differential-privacy trust boundary"
 readme = "README.md"
@@ -40,7 +40,7 @@ Repository = "https://github.com/yashmahajan10/llm-differential-privacy-gateway"
 
 # Console entry points: `noisegate` launches the stdio MCP querying server against a
 # policy (DP_POLICY, else the bundled Adult dataset). This is what Claude Desktop
-# invokes; see the claude_desktop_config example in README.md. `dp-mcp` is the original
+# invokes; see the claude_desktop_config example in docs/CLAUDE_DESKTOP.md. `dp-mcp` is the original
 # name, kept as an alias. The FastAPI/Streamlit front ends are still started via
 # uvicorn/streamlit directly (see SETUP.md).
 [project.scripts]

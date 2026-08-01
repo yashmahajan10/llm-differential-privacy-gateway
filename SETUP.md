@@ -19,7 +19,9 @@ pip install -e ".[dev]"
 This installs the project in editable mode from `pyproject.toml`: the
 engine/data and noise-math dependencies (`duckdb`, `numpy`, `scipy`), the LLM
 compiler client (`anthropic`), the service/UI stack (`fastapi`, `uvicorn`,
-`streamlit`), and the dev extras (`pytest`, `ruff`, `httpx`). The Docker image
+`streamlit`), and the dev extras (`pytest`, `ruff`, `httpx`, and `opendp`, which
+is the reference for the DESIGN.md section 6.3 cross-check and never a runtime
+dependency). The Docker image
 installs from `requirements.txt`, which pins the runtime dependencies.
 
 ## 3. Fetch the dataset

@@ -20,6 +20,11 @@ Three views:
      per-query epsilon, showing the cost of a stricter delta (capacity falls as
      sqrt(ln(1/delta))) and that it never drops below the pure-epsilon floor.
 
+It also prints how conservative the zCDP charge is. The accountant bills every release
+the generic eps^2/2 that holds for any pure eps-DP mechanism; Laplace specifically owes
+eps + e^-eps - 1, so the charge overstates by about eps/3. Quantified because a bound
+that is loose in the safe direction is still worth knowing the size of.
+
 Mostly closed-form math and plotting: no API key, no money. The default run drives the
 *production* accountant (engine.accountant) against an in-memory store to find the
 enforced refusal points, and with --real-engine it also charges real COUNT queries over
@@ -33,6 +38,7 @@ Run:  venv/bin/python benchmarks/composition_comparison.py [--real-engine]
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
@@ -105,6 +111,47 @@ def _break_even_eps_q(total_epsilon: float, delta: float) -> float:
     return 2.0 * rho_cap(total_epsilon, delta) / total_epsilon
 
 
+def _renyi_laplace(alpha: float, eps_q: float) -> float:
+    """Renyi divergence of order alpha between the Laplace mechanism's two output
+    distributions on neighbouring datasets (Mironov 2017). Those are two Lap(b) densities
+    offset by the sensitivity, so eps_q = offset/b and the scale drops out."""
+    a = alpha
+    return math.log(
+        a / (2 * a - 1) * math.exp((a - 1) * eps_q)
+        + (a - 1) / (2 * a - 1) * math.exp(-a * eps_q)
+    ) / (a - 1)
+
+
+def _zcdp_of_laplace(eps_q: float) -> float:
+    """The Laplace mechanism's exact zCDP parameter at per-query epsilon eps_q.
+
+    rho-zCDP asks for the smallest rho with D_alpha <= rho*alpha for every alpha > 1.
+    D_alpha/alpha decreases in alpha for this pair, so the supremum sits at the alpha -> 1
+    limit, which is the KL divergence -- and that has a closed form, so no solver is
+    needed. _check_zcdp_closed_form verifies both steps against _renyi_laplace directly.
+
+    The accountant does not charge this: it charges the generic eps^2/2 that holds for
+    *any* pure eps-DP release, which is what keeps the rule mechanism-agnostic. This
+    function exists to quantify how conservative that choice is.
+    """
+    return eps_q + math.exp(-eps_q) - 1.0
+
+
+def _check_zcdp_closed_form(eps_q: float) -> None:
+    """The closed form is the supremum of D_alpha/alpha, and it is attained.
+
+    The grid stops at alpha = 1 + 1e-4 rather than crowding the limit: _renyi_laplace
+    computes log(1 + t)/t there, which loses relative precision as t shrinks, and below
+    1e-4 that noise (~1e-5) swamps the quantity being checked. At 1e-4 the sampled value
+    already sits within 1e-6 of the closed form, which is the agreement being asserted.
+    """
+    rho = _zcdp_of_laplace(eps_q)
+    alphas = 1.0 + np.logspace(-4, 3, 400)
+    worst = max(_renyi_laplace(a, eps_q) / a for a in alphas)
+    assert worst <= rho * (1 + 1e-6), f"sup D_alpha/alpha = {worst:g} exceeds rho = {rho:g}"
+    assert (rho - worst) / rho < 1e-3, f"rho = {rho:g} not attained (sup {worst:g})"
+
+
 def _enforced_capacity(rule, total_epsilon, delta, eps_q, ceiling) -> int:
     """The number of eps_q charges the *production* accountant admits before refusing."""
     store = SQLiteBudgetStore(":memory:")
@@ -148,6 +195,25 @@ def _print_table() -> None:
               f"{k_hybrid / best:>16.2f}x")
     print("\n  k_adv is advanced composition (DRV). The last column measures the hybrid")
     print("  against max(pure, advanced); against pure alone it is 3.1x at eps_q = 0.05.\n")
+
+
+def _print_zcdp_tightness() -> None:
+    """How conservative the generic eps^2/2 charge is for Laplace specifically."""
+    print("zCDP charge per release: generic bound vs the Laplace mechanism's exact rho")
+    print("  charged  rho = eps_q^2/2          (holds for any pure eps-DP release)")
+    print("  exact    rho = eps_q + e^-eps_q - 1  (Laplace)\n")
+    header = f"{'eps_q':>7} | {'charged':>13} | {'exact':>13} | {'overstated by':>14}"
+    print(header)
+    print("-" * len(header))
+    for eps_q in (0.25, 0.10, 0.05, 0.025):
+        _check_zcdp_closed_form(eps_q)
+        charged = eps_q ** 2 / 2.0
+        exact = _zcdp_of_laplace(eps_q)
+        print(f"{eps_q:>7} | {charged:>13.9f} | {exact:>13.9f} | "
+              f"{(charged / exact - 1) * 100:>13.2f}%")
+    print("\n  The accountant charges the generic bound, so every release is billed this")
+    print("  much more than Laplace strictly owes -- about eps_q/3, shrinking with eps_q.")
+    print("  The error runs one way only: conservative, never optimistic.\n")
 
 
 # --- figures --------------------------------------------------------------------------
@@ -339,6 +405,7 @@ def main() -> None:
     import matplotlib.pyplot as plt
 
     _print_table()
+    _print_zcdp_tightness()
     _plot_spend_vs_queries(plt)
     _plot_capacity_vs_epsilon(plt)
     _plot_capacity_vs_delta(plt)
